@@ -114,8 +114,8 @@ fluxo/
 gradle test
 ```
 
-> `./gradlew` **não existe** neste repositório (sem wrapper, igual ao
-> Vendi) e o `gradle test` precisa rodar numa máquina com Gradle ou no
+> `./gradlew` **não existe** neste repositório (sem wrapper, igual ao)
+>  e o `gradle test` precisa rodar numa máquina com Gradle ou no
 > CI antes de considerar um deploy validado — nesta VM a verificação
 > usa `kotlinc` + JUnit Console (ver `~/workspace/fluxo-scripts/`).
 
