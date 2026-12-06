@@ -1,0 +1,20 @@
+# Build
+build/
+.gradle/
+out/
+
+# Banco local (nunca commitar dados)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# SO
+.DS_Store
+Thumbs.db

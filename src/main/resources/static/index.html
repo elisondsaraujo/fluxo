@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fluxo — Quadros Kanban</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: #172b4d;
+    background: #f4f5f7;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  button { font-family: inherit; cursor: pointer; }
+  input, textarea, select { font-family: inherit; font-size: 14px; color: #172b4d; }
+  ::-webkit-scrollbar { width: 8px; height: 12px; }
+  ::-webkit-scrollbar-thumb { background: rgba(9, 30, 66, .25); border-radius: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- Barra superior ---------- */
+  .appbar {
+    background: #172b4d;
+    color: #fff;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px;
+    flex-shrink: 0;
+    z-index: 20;
+  }
+  .marca { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; letter-spacing: .3px; white-space: nowrap; }
+  .marca .logo { display: flex; gap: 2px; align-items: flex-end; height: 18px; }
+  .marca .logo i { display: block; width: 5px; background: #fff; border-radius: 2px; }
+  .marca .logo i:nth-child(1) { height: 10px; }
+  .marca .logo i:nth-child(2) { height: 18px; }
+  .marca .logo i:nth-child(3) { height: 13px; }
+  .appbar select {
+    background: rgba(255, 255, 255, .16);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    height: 32px;
+    padding: 0 8px;
+    max-width: 260px;
+    outline: none;
+  }
+  .appbar select option { color: #172b4d; }
+  .btn {
+    border: none;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 14px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, .16);
+    color: #fff;
+  }
+  .btn:hover { background: rgba(255, 255, 255, .28); }
+  .btn-primario { background: #0079bf; }
+  .btn-primario:hover { background: #026aa7; }
+  .btn-perigo { background: #eb5a46; }
+  .btn-perigo:hover { background: #d13a24; }
+  .btn-neutro { background: #e2e4e9; color: #172b4d; }
+  .btn-neutro:hover { background: #d3d6dc; }
+
+  /* ---------- Barra do quadro ---------- */
+  .barra-quadro {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    flex-shrink: 0;
+    color: #fff;
+    background: rgba(0, 0, 0, .18);
+  }
+  .nome-quadro {
+    font-size: 18px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 46vw;
+  }
+  .nome-quadro:hover { background: rgba(255, 255, 255, .18); }
+  .nome-quadro input {
+    font-size: 18px;
+    font-weight: 700;
+    border: 2px solid #fff;
+    border-radius: 6px;
+    padding: 2px 6px;
+    width: 280px;
+    outline: none;
+  }
+  .cores { display: flex; gap: 6px; align-items: center; }
+  .cor-dot {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, .7);
+    cursor: pointer;
+    padding: 0;
+  }
+  .cor-dot.ativa { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, .6); }
+  .barra-quadro .spacer { flex: 1; }
+  .barra-quadro .btn { font-size: 13px; padding: 6px 10px; }
+
+  /* ---------- Quadro (área das colunas) ---------- */
+  .quadro {
+    flex: 1;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    transition: background-color .2s;
+  }
+  .coluna {
+    background: #ebecf0;
+    border-radius: 10px;
+    width: 272px;
+    min-width: 272px;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 1px 2px rgba(9, 30, 66, .15);
+  }
+  .coluna-cabecalho {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 10px 6px;
+  }
+  .coluna-titulo {
+    font-size: 14px;
+    font-weight: 700;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+  .coluna-titulo:hover { background: rgba(9, 30, 66, .08); }
+  .coluna-titulo input { font-size: 14px; font-weight: 700; width: 100%; border: 2px solid #0079bf; border-radius: 4px; padding: 2px 4px; outline: none; }
+  .contador {
+    background: rgba(9, 30, 66, .12);
+    color: #5e6c84;
+    font-size: 12px;
+    font-weight: 600;
+    min-width: 22px;
+    height: 20px;
+    line-height: 20px;
+    text-align: center;
+    border-radius: 10px;
+    padding: 0 6px;
+  }
+  .btn-menu {
+    background: transparent;
+    border: none;
+    font-size: 16px;
+    line-height: 1;
+    color: #5e6c84;
+    border-radius: 6px;
+    padding: 4px 6px;
+  }
+  .btn-menu:hover { background: rgba(9, 30, 66, .12); color: #172b4d; }
+  .lista-cartoes {
+    padding: 2px 8px;
+    overflow-y: auto;
+    min-height: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .coluna-vazia {
+    color: #5e6c84;
+    font-size: 13px;
+    text-align: center;
+    padding: 12px 8px;
+    border: 2px dashed rgba(9, 30, 66, .15);
+    border-radius: 8px;
+  }
+
+  /* ---------- Cartão ---------- */
+  .cartao {
+    background: #fff;
+    border-radius: 8px;
+    padding: 10px 12px;
+    box-shadow: 0 1px 2px rgba(9, 30, 66, .18);
+    cursor: grab;
+    word-break: break-word;
+  }
+  .cartao:hover { box-shadow: 0 2px 6px rgba(9, 30, 66, .22); background: #fafbfc; }
+  .cartao.arrastando { opacity: .45; transform: rotate(2deg); }
+  .etiqueta {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 4px 8px;
+    border-radius: 10px;
+    color: #fff;
+    margin-bottom: 6px;
+  }
+  .etiqueta.alta { background: #eb5a46; }
+  .etiqueta.media { background: #ffab00; }
+  .etiqueta.baixa { background: #61bd4f; }
+  .cartao-titulo { font-size: 14px; line-height: 1.35; }
+  .cartao-meta { display: flex; gap: 10px; margin-top: 8px; font-size: 12px; color: #5e6c84; align-items: center; }
+  .prazo { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px; background: rgba(9, 30, 66, .07); }
+  .prazo.atrasado { background: #fdecea; color: #bf2600; font-weight: 700; }
+  .placeholder {
+    border: 2px dashed #0079bf;
+    background: rgba(0, 121, 191, .08);
+    border-radius: 8px;
+    min-height: 44px;
+  }
+
+  /* ---------- Rodapé da coluna / adicionar lista ---------- */
+  .rodape-coluna { padding: 8px; }
+  .btn-adicionar-cartao {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 14px;
+    color: #5e6c84;
+  }
+  .btn-adicionar-cartao:hover { background: rgba(9, 30, 66, .08); color: #172b4d; }
+  .compositor { padding: 0 2px 2px; }
+  .compositor textarea {
+    width: 100%;
+    min-height: 64px;
+    resize: vertical;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 12px;
+    box-shadow: 0 1px 2px rgba(9, 30, 66, .18);
+    outline: none;
+  }
+  .compositor-acoes { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .btn-fechar {
+    background: transparent; border: none; font-size: 20px; line-height: 1;
+    color: #5e6c84; padding: 4px 6px; border-radius: 6px;
+  }
+  .btn-fechar:hover { background: rgba(9, 30, 66, .12); color: #172b4d; }
+  .btn-adicionar-lista {
+    background: rgba(255, 255, 255, .25);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    min-width: 272px;
+    padding: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .btn-adicionar-lista:hover { background: rgba(255, 255, 255, .35); }
+  .nova-lista {
+    background: #ebecf0;
+    border-radius: 10px;
+    width: 272px;
+    min-width: 272px;
+    padding: 10px;
+  }
+  .nova-lista input {
+    width: 100%;
+    border: 2px solid #0079bf;
+    border-radius: 6px;
+    padding: 8px 10px;
+    outline: none;
+  }
+  .nova-lista .compositor-acoes { margin-top: 8px; }
+
+  /* ---------- Estado vazio ---------- */
+  .vazio {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    text-align: center;
+    padding: 24px;
+    color: #5e6c84;
+  }
+  .vazio h2 { color: #172b4d; font-size: 22px; }
+  .vazio p { max-width: 460px; line-height: 1.5; }
+
+  /* ---------- Menu suspenso ---------- */
+  .menu {
+    position: fixed;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(9, 30, 66, .25);
+    padding: 6px;
+    z-index: 60;
+    min-width: 200px;
+  }
+  .menu button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 14px;
+    color: #172b4d;
+  }
+  .menu button:hover { background: rgba(9, 30, 66, .08); }
+  .menu button.perigo { color: #bf2600; }
+  .menu button.perigo:hover { background: #fdecea; }
+  .menu button:disabled { color: #a5adba; cursor: default; background: transparent; }
+
+  /* ---------- Modais ---------- */
+  .modal-fundo {
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 30, 66, .55);
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 48px 16px 16px;
+    z-index: 50;
+  }
+  .modal-fundo.aberto { display: flex; }
+  .modal {
+    background: #fff;
+    border-radius: 12px;
+    width: 560px;
+    max-width: 100%;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    padding: 20px;
+    box-shadow: 0 8px 32px rgba(9, 30, 66, .35);
+  }
+  .modal h2 { font-size: 18px; margin-bottom: 16px; }
+  .modal label { display: block; font-size: 13px; font-weight: 700; color: #5e6c84; margin: 14px 0 6px; }
+  .modal input[type="text"], .modal textarea, .modal select, .modal input[type="date"] {
+    width: 100%;
+    border: 2px solid #dfe1e6;
+    border-radius: 6px;
+    padding: 9px 10px;
+    outline: none;
+  }
+  .modal input[type="text"]:focus, .modal textarea:focus, .modal select:focus, .modal input[type="date"]:focus { border-color: #0079bf; }
+  .modal textarea { min-height: 90px; resize: vertical; }
+  .modal-acoes { display: flex; gap: 8px; margin-top: 20px; justify-content: flex-end; }
+  .modal-acoes .spacer { flex: 1; }
+  .modelo-opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .modelo-opcao {
+    border: 2px solid #dfe1e6;
+    border-radius: 10px;
+    padding: 12px;
+    cursor: pointer;
+    text-align: left;
+    background: #fff;
+  }
+  .modelo-opcao.selecionado { border-color: #0079bf; background: #e6f4fa; }
+  .modelo-opcao strong { display: block; font-size: 14px; margin-bottom: 6px; }
+  .modelo-opcao span { font-size: 12px; color: #5e6c84; line-height: 1.5; display: block; }
+  .modelo-opcao .mini-colunas { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+  .modelo-opcao .mini-colunas i {
+    font-style: normal; font-size: 11px; background: #ebecf0;
+    border-radius: 4px; padding: 2px 6px; color: #5e6c84;
+  }
+  .cores-modal { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cores-modal .cor-dot { width: 28px; height: 28px; }
+  .cores-modal .cor-dot.ativa { box-shadow: 0 0 0 2px #172b4d; }
+
+  /* ---------- Toasts ---------- */
+  .toasts {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 80;
+  }
+  .toast {
+    background: #172b4d;
+    color: #fff;
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 14px;
+    box-shadow: 0 4px 16px rgba(9, 30, 66, .35);
+    max-width: 360px;
+  }
+  .toast.erro { background: #bf2600; }
+
+  @media (max-width: 640px) {
+    .appbar select { max-width: 140px; }
+    .modelo-opcoes { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="appbar">
+  <div class="marca">
+    <span class="logo"><i></i><i></i><i></i></span>
+    Fluxo
+  </div>
+  <select id="seletor-quadros" aria-label="Quadro atual"></select>
+  <button class="btn" id="btn-novo-quadro" type="button">+ Criar quadro</button>
+</header>
+
+<div id="conteudo" style="display: contents;">
+  <div class="barra-quadro" id="barra-quadro" hidden>
+    <div class="nome-quadro" id="nome-quadro" title="Clique para renomear"></div>
+    <div class="cores" id="cores-quadro" title="Cor de fundo do quadro"></div>
+    <div class="spacer"></div>
+    <button class="btn" id="btn-excluir-quadro" type="button">Excluir quadro</button>
+  </div>
+
+  <main class="quadro" id="quadro"></main>
+
+  <div class="vazio" id="vazio" hidden>
+    <h2>Nenhum quadro ainda</h2>
+    <p>Crie seu primeiro quadro e organize o trabalho em colunas e cartões. Escolha o quadro em branco ou o modelo de consultório médico — sem cartões de exemplo, só o seu trabalho de verdade.</p>
+    <button class="btn btn-primario" id="btn-novo-quadro-vazio" type="button">+ Criar meu primeiro quadro</button>
+  </div>
+</div>
+
+<!-- Modal: novo quadro -->
+<div class="modal-fundo" id="modal-novo-quadro">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Novo quadro">
+    <h2>Criar quadro</h2>
+    <label for="novo-nome">Nome do quadro</label>
+    <input type="text" id="novo-nome" maxlength="100" placeholder="Ex.: Lançamento do produto">
+    <label>Modelo</label>
+    <div class="modelo-opcoes" id="modelo-opcoes">
+      <button type="button" class="modelo-opcao selecionado" data-modelo="branco">
+        <strong>Quadro em branco</strong>
+        <span>Comece do zero com as colunas clássicas.</span>
+        <span class="mini-colunas"><i>A fazer</i><i>Em andamento</i><i>Concluído</i></span>
+      </button>
+      <button type="button" class="modelo-opcao" data-modelo="consultorio">
+        <strong>Consultório Médico</strong>
+        <span>Fluxo de atendimento, da agenda à conclusão.</span>
+        <span class="mini-colunas"><i>Agendado</i><i>Triagem</i><i>Em consulta</i><i>Concluído</i><i>Cancelado</i></span>
+      </button>
+    </div>
+    <label>Cor de fundo</label>
+    <div class="cores-modal" id="cores-novo-quadro"></div>
+    <div class="modal-acoes">
+      <button class="btn btn-neutro" id="btn-cancelar-novo-quadro" type="button">Cancelar</button>
+      <button class="btn btn-primario" id="btn-criar-quadro" type="button">Criar quadro</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: detalhe do cartão -->
+<div class="modal-fundo" id="modal-cartao">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Detalhe do cartão">
+    <h2 id="modal-cartao-titulo">Cartão</h2>
+    <label for="campo-titulo">Título</label>
+    <input type="text" id="campo-titulo" maxlength="200">
+    <label for="campo-descricao">Descrição</label>
+    <textarea id="campo-descricao" maxlength="5000" placeholder="Detalhes, contexto, links..."></textarea>
+    <label for="campo-prioridade">Prioridade</label>
+    <select id="campo-prioridade">
+      <option value="baixa">Baixa</option>
+      <option value="media">Média</option>
+      <option value="alta">Alta</option>
+    </select>
+    <label for="campo-prazo">Data limite (opcional)</label>
+    <input type="date" id="campo-prazo">
+    <label for="campo-coluna">Coluna</label>
+    <select id="campo-coluna"></select>
+    <div class="modal-acoes">
+      <button class="btn btn-perigo" id="btn-excluir-cartao" type="button">Excluir</button>
+      <div class="spacer"></div>
+      <button class="btn btn-neutro" id="btn-fechar-cartao" type="button">Fechar</button>
+      <button class="btn btn-primario" id="btn-salvar-cartao" type="button">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+"use strict";
+const CORES_QUADRO = ["#0079bf", "#519839", "#d29034", "#b04632", "#89609e", "#00aecc"];
+const PRIORIDADE_LABEL = { alta: "Alta", media: "Média", baixa: "Baixa" };
+
+const $ = (s) => document.querySelector(s);
+const quadroEl = $("#quadro");
+const vazioEl = $("#vazio");
+const barraQuadroEl = $("#barra-quadro");
+const seletorEl = $("#seletor-quadros");
+
+let quadros = [];
+let quadro = null;          // quadro completo aberto
+let cartaoAberto = null;    // cartão no modal
+let modeloEscolhido = "branco";
+let corEscolhida = CORES_QUADRO[0];
+
+async function api(caminho, metodo = "GET", corpo) {
+  const res = await fetch(caminho, {
+    method: metodo,
+    headers: { "Content-Type": "application/json" },
+    body: corpo ? JSON.stringify(corpo) : undefined,
+  });
+  if (res.status === 204) return null;
+  const dados = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(dados.erro || ("Erro " + res.status));
+  return dados;
+}
+
+function toast(msg, erro = false) {
+  const el = document.createElement("div");
+  el.className = "toast" + (erro ? " erro" : "");
+  el.textContent = msg;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+function erroApi(e) { toast(e.message || "Algo deu errado.", true); }
+
+function formatarData(iso) {
+  if (!iso) return "";
+  const [a, m, d] = iso.split("-");
+  return d + "/" + m + "/" + a;
+}
+
+function estaAtrasado(iso) {
+  if (!iso) return false;
+  const hoje = new Date();
+  const hojeIso = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
+  return iso < hojeIso;
+}
+
+/* ------------------------- Carregamento ------------------------- */
+
+async function carregarQuadros() {
+  try {
+    quadros = await api("/api/quadros");
+  } catch (e) { erroApi(e); quadros = []; }
+  renderizarSeletor();
+  const salvo = localStorage.getItem("fluxo-quadro-atual");
+  const alvo = quadros.find((q) => String(q.id) === salvo) || quadros[0];
+  if (alvo) await abrirQuadro(alvo.id);
+  else mostrarVazio();
+}
+
+function renderizarSeletor() {
+  seletorEl.innerHTML = "";
+  for (const q of quadros) {
+    const opt = document.createElement("option");
+    opt.value = q.id;
+    opt.textContent = q.nome;
+    seletorEl.appendChild(opt);
+  }
+  if (quadro) seletorEl.value = String(quadro.id);
+}
+
+async function abrirQuadro(id) {
+  try {
+    quadro = await api("/api/quadros/" + id);
+    localStorage.setItem("fluxo-quadro-atual", String(id));
+    renderizarSeletor();
+    renderizarQuadro();
+  } catch (e) { erroApi(e); }
+}
+
+function mostrarVazio() {
+  quadro = null;
+  barraQuadroEl.hidden = true;
+  quadroEl.innerHTML = "";
+  quadroEl.style.backgroundColor = "";
+  vazioEl.hidden = false;
+}
+
+/* ------------------------- Render do quadro ------------------------- */
+
+function renderizarQuadro() {
+  if (!quadro) { mostrarVazio(); return; }
+  vazioEl.hidden = true;
+  barraQuadroEl.hidden = false;
+  quadroEl.style.backgroundColor = quadro.cor;
+
+  const nomeEl = $("#nome-quadro");
+  nomeEl.textContent = quadro.nome;
+
+  const coresEl = $("#cores-quadro");
+  coresEl.innerHTML = "";
+  for (const cor of CORES_QUADRO) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "cor-dot" + (quadro.cor.toLowerCase() === cor ? " ativa" : "");
+    b.style.backgroundColor = cor;
+    b.title = "Mudar a cor de fundo";
+    b.addEventListener("click", () => mudarCorQuadro(cor));
+    coresEl.appendChild(b);
+  }
+
+  quadroEl.innerHTML = "";
+  for (const coluna of quadro.colunas) {
+    quadroEl.appendChild(criarColunaEl(coluna));
+  }
+  quadroEl.appendChild(criarBotaoNovaLista());
+}
+
+function criarColunaEl(coluna) {
+  const col = document.createElement("section");
+  col.className = "coluna";
+  col.dataset.colunaId = coluna.id;
+
+  const cab = document.createElement("div");
+  cab.className = "coluna-cabecalho";
+
+  const titulo = document.createElement("div");
+  titulo.className = "coluna-titulo";
+  titulo.textContent = coluna.nome;
+  titulo.title = "Clique para renomear";
+  titulo.addEventListener("click", () => renomearColunaInline(coluna, titulo));
+  cab.appendChild(titulo);
+
+  const cont = document.createElement("span");
+  cont.className = "contador";
+  cont.textContent = coluna.cartoes.length;
+  cont.title = coluna.cartoes.length + (coluna.cartoes.length === 1 ? " cartão" : " cartões");
+  cab.appendChild(cont);
+
+  const menuBtn = document.createElement("button");
+  menuBtn.type = "button";
+  menuBtn.className = "btn-menu";
+  menuBtn.textContent = "⋯";
+  menuBtn.setAttribute("aria-label", "Opções da coluna");
+  menuBtn.addEventListener("click", (ev) => abrirMenuColuna(ev, coluna));
+  cab.appendChild(menuBtn);
+
+  col.appendChild(cab);
+
+  const lista = document.createElement("div");
+  lista.className = "lista-cartoes";
+  lista.dataset.colunaId = coluna.id;
+  lista.addEventListener("dragover", onArrastarSobre);
+  lista.addEventListener("drop", onSoltar);
+  if (coluna.cartoes.length === 0) {
+    const vazio = document.createElement("div");
+    vazio.className = "coluna-vazia";
+    vazio.textContent = "Nenhum cartão aqui ainda.";
+    lista.appendChild(vazio);
+  }
+  for (const cartao of coluna.cartoes) {
+    lista.appendChild(criarCartaoEl(cartao));
+  }
+  col.appendChild(lista);
+
+  const rodape = document.createElement("div");
+  rodape.className = "rodape-coluna";
+  const btnAdd = document.createElement("button");
+  btnAdd.type = "button";
+  btnAdd.className = "btn-adicionar-cartao";
+  btnAdd.textContent = "+ Adicionar um cartão";
+  btnAdd.addEventListener("click", () => abrirCompositorCartao(coluna, rodape, btnAdd));
+  rodape.appendChild(btnAdd);
+  col.appendChild(rodape);
+
+  return col;
+}
+
+function criarCartaoEl(cartao) {
+  const el = document.createElement("article");
+  el.className = "cartao";
+  el.draggable = true;
+  el.dataset.cartaoId = cartao.id;
+  el.dataset.colunaId = el.closest ? "" : "";
+
+  if (cartao.prioridade !== "media" || true) {
+    const et = document.createElement("span");
+    et.className = "etiqueta " + cartao.prioridade;
+    et.textContent = PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade;
+    el.appendChild(et);
+  }
+  const titulo = document.createElement("div");
+  titulo.className = "cartao-titulo";
+  titulo.textContent = cartao.titulo;
+  el.appendChild(titulo);
+
+  const meta = document.createElement("div");
+  meta.className = "cartao-meta";
+  if (cartao.descricao) {
+    const d = document.createElement("span");
+    d.textContent = "☰ descrição";
+    meta.appendChild(d);
+  }
+  if (cartao.dataLimite) {
+    const p = document.createElement("span");
+    p.className = "prazo" + (estaAtrasado(cartao.dataLimite) ? " atrasado" : "");
+    p.textContent = "◷ " + formatarData(cartao.dataLimite);
+    meta.appendChild(p);
+  }
+  if (meta.children.length) el.appendChild(meta);
+
+  el.addEventListener("click", () => abrirModalCartao(cartao.id));
+  el.addEventListener("dragstart", (ev) => {
+    ev.dataTransfer.setData("text/plain", String(cartao.id));
+    ev.dataTransfer.effectAllowed = "move";
+    setTimeout(() => el.classList.add("arrastando"), 0);
+  });
+  el.addEventListener("dragend", () => el.classList.remove("arrastando"));
+  return el;
+}
+
+function criarBotaoNovaLista() {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn-adicionar-lista";
+  btn.textContent = "+ Adicionar outra lista";
+  btn.addEventListener("click", () => abrirCompositorLista(btn));
+  return btn;
+}
+
+/* ------------------------- Compositores ------------------------- */
+
+function abrirCompositorCartao(coluna, rodape, botao) {
+  botao.hidden = true;
+  const comp = document.createElement("div");
+  comp.className = "compositor";
+  const area = document.createElement("textarea");
+  area.placeholder = "Título do cartão";
+  area.setAttribute("aria-label", "Título do cartão");
+  const acoes = document.createElement("div");
+  acoes.className = "compositor-acoes";
+  const btnAdd = document.createElement("button");
+  btnAdd.type = "button";
+  btnAdd.className = "btn btn-primario";
+  btnAdd.textContent = "Adicionar cartão";
+  const btnX = document.createElement("button");
+  btnX.type = "button";
+  btnX.className = "btn-fechar";
+  btnX.textContent = "×";
+  btnX.setAttribute("aria-label", "Fechar");
+  const fechar = () => { comp.remove(); botao.hidden = false; };
+  btnX.addEventListener("click", fechar);
+  const enviar = async () => {
+    const titulo = area.value.trim();
+    if (!titulo) { area.focus(); return; }
+    btnAdd.disabled = true;
+    try {
+      await api("/api/colunas/" + coluna.id + "/cartoes", "POST", { titulo });
+      await abrirQuadro(quadro.id);
+    } catch (e) { erroApi(e); btnAdd.disabled = false; }
+  };
+  btnAdd.addEventListener("click", enviar);
+  area.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); enviar(); }
+    if (ev.key === "Escape") fechar();
+  });
+  acoes.appendChild(btnAdd);
+  acoes.appendChild(btnX);
+  comp.appendChild(area);
+  comp.appendChild(acoes);
+  rodape.appendChild(comp);
+  area.focus();
+}
+
+function abrirCompositorLista(botao) {
+  const box = document.createElement("div");
+  box.className = "nova-lista";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.maxLength = 100;
+  input.placeholder = "Nome da lista";
+  input.setAttribute("aria-label", "Nome da lista");
+  const acoes = document.createElement("div");
+  acoes.className = "compositor-acoes";
+  const btnAdd = document.createElement("button");
+  btnAdd.type = "button";
+  btnAdd.className = "btn btn-primario";
+  btnAdd.textContent = "Adicionar lista";
+  const btnX = document.createElement("button");
+  btnX.type = "button";
+  btnX.className = "btn-fechar";
+  btnX.textContent = "×";
+  const fechar = () => box.replaceWith(botao);
+  btnX.addEventListener("click", fechar);
+  const enviar = async () => {
+    const nome = input.value.trim();
+    if (!nome) { input.focus(); return; }
+    btnAdd.disabled = true;
+    try {
+      await api("/api/quadros/" + quadro.id + "/colunas", "POST", { nome });
+      await abrirQuadro(quadro.id);
+    } catch (e) { erroApi(e); btnAdd.disabled = false; }
+  };
+  btnAdd.addEventListener("click", enviar);
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") enviar();
+    if (ev.key === "Escape") fechar();
+  });
+  acoes.appendChild(btnAdd);
+  acoes.appendChild(btnX);
+  box.appendChild(input);
+  box.appendChild(acoes);
+  botao.replaceWith(box);
+  input.focus();
+}
+
+/* ------------------------- Menu da coluna ------------------------- */
+
+let menuAberto = null;
+function fecharMenu() { if (menuAberto) { menuAberto.remove(); menuAberto = null; } }
+
+function abrirMenuColuna(ev, coluna) {
+  ev.stopPropagation();
+  fecharMenu();
+  const menu = document.createElement("div");
+  menu.className = "menu";
+  const idx = quadro.colunas.findIndex((c) => c.id === coluna.id);
+
+  const renomear = document.createElement("button");
+  renomear.type = "button";
+  renomear.textContent = "Renomear lista";
+  renomear.addEventListener("click", () => {
+    fecharMenu();
+    const tituloEl = document.querySelector('.coluna[data-coluna-id="' + coluna.id + '"] .coluna-titulo');
+    if (tituloEl) renomearColunaInline(coluna, tituloEl);
+  });
+  menu.appendChild(renomear);
+
+  const esquerda = document.createElement("button");
+  esquerda.type = "button";
+  esquerda.textContent = "← Mover para a esquerda";
+  esquerda.disabled = idx <= 0;
+  esquerda.addEventListener("click", async () => {
+    fecharMenu();
+    await moverColuna(coluna, idx - 1);
+  });
+  menu.appendChild(esquerda);
+
+  const direita = document.createElement("button");
+  direita.type = "button";
+  direita.textContent = "Mover para a direita →";
+  direita.disabled = idx < 0 || idx >= quadro.colunas.length - 1;
+  direita.addEventListener("click", async () => {
+    fecharMenu();
+    await moverColuna(coluna, idx + 1);
+  });
+  menu.appendChild(direita);
+
+  const excluir = document.createElement("button");
+  excluir.type = "button";
+  excluir.className = "perigo";
+  excluir.textContent = "Excluir lista";
+  excluir.addEventListener("click", async () => {
+    fecharMenu();
+    if (!confirm('Excluir a lista "' + coluna.nome + '" e todos os cartões dela?')) return;
+    try {
+      await api("/api/colunas/" + coluna.id, "DELETE");
+      toast("Lista excluída.");
+      await abrirQuadro(quadro.id);
+    } catch (e) { erroApi(e); }
+  });
+  menu.appendChild(excluir);
+
+  document.body.appendChild(menu);
+  const r = ev.currentTarget.getBoundingClientRect();
+  menu.style.left = Math.min(r.left, window.innerWidth - 220) + "px";
+  menu.style.top = (r.bottom + 6) + "px";
+  menuAberto = menu;
+}
+
+document.addEventListener("click", (ev) => {
+  if (menuAberto && !menuAberto.contains(ev.target)) fecharMenu();
+});
+
+async function moverColuna(coluna, novaPosicao) {
+  try {
+    await api("/api/colunas/" + coluna.id, "PUT", { posicao: novaPosicao });
+    await abrirQuadro(quadro.id);
+  } catch (e) { erroApi(e); }
+}
+
+/* ------------------------- Renomear ------------------------- */
+
+function renomearColunaInline(coluna, tituloEl) {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.maxLength = 100;
+  input.value = coluna.nome;
+  tituloEl.textContent = "";
+  tituloEl.appendChild(input);
+  input.focus();
+  input.select();
+  let salvo = false;
+  const salvar = async () => {
+    if (salvo) return;
+    salvo = true;
+    const nome = input.value.trim();
+    if (nome && nome !== coluna.nome) {
+      try {
+        await api("/api/colunas/" + coluna.id, "PUT", { nome });
+        await abrirQuadro(quadro.id);
+        return;
+      } catch (e) { erroApi(e); }
+    }
+    await abrirQuadro(quadro.id);
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") salvar();
+    if (ev.key === "Escape") { salvo = true; abrirQuadro(quadro.id); }
+  });
+  input.addEventListener("blur", salvar);
+}
+
+function renomearQuadroInline() {
+  const nomeEl = $("#nome-quadro");
+  const input = document.createElement("input");
+  input.type = "text";
+  input.maxLength = 100;
+  input.value = quadro.nome;
+  nomeEl.textContent = "";
+  nomeEl.appendChild(input);
+  input.focus();
+  input.select();
+  let salvo = false;
+  const salvar = async () => {
+    if (salvo) return;
+    salvo = true;
+    const nome = input.value.trim();
+    if (nome && nome !== quadro.nome) {
+      try {
+        await api("/api/quadros/" + quadro.id, "PUT", { nome });
+        await carregarQuadros();
+        toast("Quadro renomeado.");
+        return;
+      } catch (e) { erroApi(e); }
+    }
+    renderizarQuadro();
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") salvar();
+    if (ev.key === "Escape") { salvo = true; renderizarQuadro(); }
+  });
+  input.addEventListener("blur", salvar);
+}
+
+async function mudarCorQuadro(cor) {
+  if (!quadro || quadro.cor.toLowerCase() === cor) return;
+  try {
+    await api("/api/quadros/" + quadro.id, "PUT", { cor });
+    await abrirQuadro(quadro.id);
+  } catch (e) { erroApi(e); }
+}
+
+/* ------------------------- Arrastar e soltar ------------------------- */
+
+let placeholder = null;
+
+function onArrastarSobre(ev) {
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = "move";
+  const lista = ev.currentTarget;
+  if (!placeholder) {
+    placeholder = document.createElement("div");
+    placeholder.className = "placeholder";
+  }
+  const depois = elementoApos(lista, ev.clientY);
+  if (depois) lista.insertBefore(placeholder, depois);
+  else lista.appendChild(placeholder);
+}
+
+function elementoApos(lista, y) {
+  const cartoes = [...lista.querySelectorAll(".cartao:not(.arrastando)")];
+  for (const el of cartoes) {
+    const r = el.getBoundingClientRect();
+    if (y < r.top + r.height / 2) return el;
+  }
+  return null;
+}
+
+async function onSoltar(ev) {
+  ev.preventDefault();
+  const lista = ev.currentTarget;
+  const cartaoId = ev.dataTransfer.getData("text/plain");
+  if (!cartaoId || !placeholder) return;
+  const colunaId = Number(lista.dataset.colunaId);
+  const irmaos = [...lista.querySelectorAll(".cartao:not(.arrastando)")];
+  let posicao = irmaos.length;
+  const idxPlaceholder = [...lista.children].indexOf(placeholder);
+  if (idxPlaceholder >= 0) {
+    posicao = [...lista.children].slice(0, idxPlaceholder).filter((n) => n.classList.contains("cartao")).length;
+  }
+  placeholder.remove();
+  placeholder = null;
+  try {
+    await api("/api/cartoes/" + cartaoId + "/mover", "PUT", { colunaId, posicao });
+    await abrirQuadro(quadro.id);
+  } catch (e) { erroApi(e); await abrirQuadro(quadro.id); }
+}
+
+/* ------------------------- Modal do cartão ------------------------- */
+
+async function abrirModalCartao(cartaoId) {
+  try {
+    const cartao = await api("/api/cartoes/" + cartaoId);
+    cartaoAberto = cartao;
+    $("#modal-cartao-titulo").textContent = "Editar cartão";
+    $("#campo-titulo").value = cartao.titulo;
+    $("#campo-descricao").value = cartao.descricao || "";
+    $("#campo-prioridade").value = cartao.prioridade;
+    $("#campo-prazo").value = cartao.dataLimite || "";
+    const sel = $("#campo-coluna");
+    sel.innerHTML = "";
+    for (const coluna of quadro.colunas) {
+      const opt = document.createElement("option");
+      opt.value = coluna.id;
+      opt.textContent = coluna.nome;
+      sel.appendChild(opt);
+    }
+    const colunaAtual = quadro.colunas.find((c) => c.cartoes.some((k) => k.id === cartao.id));
+    if (colunaAtual) sel.value = String(colunaAtual.id);
+    $("#modal-cartao").classList.add("aberto");
+    $("#campo-titulo").focus();
+  } catch (e) { erroApi(e); }
+}
+
+function fecharModalCartao() {
+  $("#modal-cartao").classList.remove("aberto");
+  cartaoAberto = null;
+}
+
+async function salvarModalCartao() {
+  if (!cartaoAberto) return;
+  const titulo = $("#campo-titulo").value.trim();
+  if (!titulo) { toast("O título é obrigatório.", true); return; }
+  const prazo = $("#campo-prazo").value || null;
+  const colunaEscolhida = Number($("#campo-coluna").value);
+  try {
+    await api("/api/cartoes/" + cartaoAberto.id, "PUT", {
+      titulo,
+      descricao: $("#campo-descricao").value,
+      prioridade: $("#campo-prioridade").value,
+      dataLimite: prazo,
+      removerDataLimite: prazo === null,
+    });
+    const colunaAtual = quadro.colunas.find((c) => c.cartoes.some((k) => k.id === cartaoAberto.id));
+    if (colunaAtual && colunaAtual.id !== colunaEscolhida) {
+      await api("/api/cartoes/" + cartaoAberto.id + "/mover", "PUT", { colunaId: colunaEscolhida, posicao: 9999 });
+    }
+    fecharModalCartao();
+    toast("Cartão salvo.");
+    await abrirQuadro(quadro.id);
+  } catch (e) { erroApi(e); }
+}
+
+async function excluirModalCartao() {
+  if (!cartaoAberto) return;
+  if (!confirm('Excluir o cartão "' + cartaoAberto.titulo + '"?')) return;
+  try {
+    await api("/api/cartoes/" + cartaoAberto.id, "DELETE");
+    fecharModalCartao();
+    toast("Cartão excluído.");
+    await abrirQuadro(quadro.id);
+  } catch (e) { erroApi(e); }
+}
+
+/* ------------------------- Modal de novo quadro ------------------------- */
+
+function renderizarCoresNovoQuadro() {
+  const el = $("#cores-novo-quadro");
+  el.innerHTML = "";
+  for (const cor of CORES_QUADRO) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "cor-dot" + (corEscolhida === cor ? " ativa" : "");
+    b.style.backgroundColor = cor;
+    b.addEventListener("click", () => { corEscolhida = cor; renderizarCoresNovoQuadro(); });
+    el.appendChild(b);
+  }
+}
+
+function abrirModalNovoQuadro() {
+  $("#novo-nome").value = "";
+  modeloEscolhido = "branco";
+  corEscolhida = CORES_QUADRO[0];
+  document.querySelectorAll("#modelo-opcoes .modelo-opcao").forEach((el) => {
+    el.classList.toggle("selecionado", el.dataset.modelo === modeloEscolhido);
+  });
+  renderizarCoresNovoQuadro();
+  $("#modal-novo-quadro").classList.add("aberto");
+  $("#novo-nome").focus();
+}
+
+function fecharModalNovoQuadro() {
+  $("#modal-novo-quadro").classList.remove("aberto");
+}
+
+async function criarQuadro() {
+  const nome = $("#novo-nome").value.trim();
+  if (!nome) { toast("Dê um nome ao quadro.", true); $("#novo-nome").focus(); return; }
+  try {
+    const novo = await api("/api/quadros", "POST", { nome, modelo: modeloEscolhido, cor: corEscolhida });
+    fecharModalNovoQuadro();
+    toast("Quadro criado.");
+    await carregarQuadros();
+    await abrirQuadro(novo.id);
+  } catch (e) { erroApi(e); }
+}
+
+/* ------------------------- Eventos globais ------------------------- */
+
+seletorEl.addEventListener("change", () => abrirQuadro(Number(seletorEl.value)));
+$("#btn-novo-quadro").addEventListener("click", abrirModalNovoQuadro);
+$("#btn-novo-quadro-vazio").addEventListener("click", abrirModalNovoQuadro);
+$("#btn-cancelar-novo-quadro").addEventListener("click", fecharModalNovoQuadro);
+$("#btn-criar-quadro").addEventListener("click", criarQuadro);
+$("#novo-nome").addEventListener("keydown", (ev) => { if (ev.key === "Enter") criarQuadro(); });
+document.querySelectorAll("#modelo-opcoes .modelo-opcao").forEach((el) => {
+  el.addEventListener("click", () => {
+    modeloEscolhido = el.dataset.modelo;
+    document.querySelectorAll("#modelo-opcoes .modelo-opcao").forEach((o) => o.classList.toggle("selecionado", o === el));
+  });
+});
+$("#nome-quadro").addEventListener("click", renomearQuadroInline);
+$("#btn-excluir-quadro").addEventListener("click", async () => {
+  if (!quadro) return;
+  if (!confirm('Excluir o quadro "' + quadro.nome + '" com todas as listas e cartões?')) return;
+  try {
+    await api("/api/quadros/" + quadro.id, "DELETE");
+    toast("Quadro excluído.");
+    localStorage.removeItem("fluxo-quadro-atual");
+    await carregarQuadros();
+  } catch (e) { erroApi(e); }
+});
+$("#btn-fechar-cartao").addEventListener("click", fecharModalCartao);
+$("#btn-salvar-cartao").addEventListener("click", salvarModalCartao);
+$("#btn-excluir-cartao").addEventListener("click", excluirModalCartao);
+$("#modal-cartao").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalCartao(); });
+$("#modal-novo-quadro").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalNovoQuadro(); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") { fecharModalCartao(); fecharModalNovoQuadro(); fecharMenu(); }
+});
+
+carregarQuadros();
+</script>
+</body>
+</html>
