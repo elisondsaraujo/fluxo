@@ -31,7 +31,7 @@
     --color-accent: #d97706;
     --color-surface-dark: rgba(45, 30, 22, 0.78);
     --color-surface-glass: rgba(255, 255, 255, 0.16);
-    --color-surface-card: #f5e8dd;
+    --color-surface-card: #f4e2d3;
     --color-text-primary: #ffffff;
     --color-text-secondary: rgba(255, 255, 255, 0.72);
     --painel: rgba(45, 30, 22, 0.92);
@@ -49,15 +49,15 @@
     --sidebar-largura: 204px;
     --sidebar-bg: rgba(45, 30, 22, 0.88);
     --nav-ativo: rgba(255, 255, 255, 0.22);
-    /* Textura laranja quente (mármore/seda) — foto do Unsplash por FlyD. */
-    --fundo-imagem: url("https://images.unsplash.com/photo-1611464763511-4a5909127714?ixid=M3w2OTEyOTF8MHwxfGFsbHx8fHx8fHx8fDE3ODU0MTMyMTd8&ixlib=rb-4.1.0&w=1600&h=1200&q=85&auto=format,compress&fm=webp");
+    /* Bolhas laranja e branco — foto do Unsplash por Solen Feyissa. */
+    --fundo-imagem: url("https://images.unsplash.com/photo-1709595113743-a6f92fd93a1f?fm=jpg&q=80&w=1920&auto=format&fit=crop");
   }
   /* Tema claro: a paleta do visual claro anterior, sem inventar uma terceira. */
   html[data-theme="claro"] {
     --color-text-primary: #3a2a1e;
     --color-text-secondary: rgba(58, 42, 30, 0.72);
-    --color-surface-dark: rgba(255, 255, 255, 0.55);
-    --color-surface-glass: rgba(255, 255, 255, 0.55);
+    --color-surface-dark: rgba(255, 255, 255, 0.62);
+    --color-surface-glass: rgba(255, 255, 255, 0.62);
     --color-surface-card: #fffdf8;
     --painel: rgba(255, 255, 255, 0.94);
     --campo-bg: rgba(58, 42, 30, 0.07);
@@ -67,7 +67,7 @@
     --texto-escuro: #3a2a1e;
     --borda-vidro: rgba(58, 42, 30, 0.18);
     --sombra-painel: 0 12px 32px rgba(58, 42, 30, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.7);
-    --sidebar-bg: rgba(255, 255, 255, 0.68);
+    --sidebar-bg: rgba(255, 255, 255, 0.75);
     --nav-ativo: rgba(58, 42, 30, 0.10);
   }
   body {
@@ -76,7 +76,7 @@
     color-scheme: dark;
     background-color: #e8703a;
     background-image:
-      linear-gradient(rgba(255, 241, 224, 0.25), rgba(255, 241, 224, 0.15)),
+      linear-gradient(rgba(255, 241, 224, 0.12), rgba(255, 241, 224, 0.06)),
       var(--fundo-imagem),
       linear-gradient(135deg, #f6a55c 0%, #f28c38 45%, #e8703a 75%, #d95d2b 100%);
     background-size: cover, cover, cover;
@@ -115,7 +115,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 52px 14px 56px;
+    padding: 52px 14px 64px;
     background-color: var(--sidebar-bg);
     -webkit-backdrop-filter: blur(var(--blur-glass));
     backdrop-filter: blur(var(--blur-glass));
@@ -125,18 +125,21 @@
     z-index: 40;
   }
   .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; letter-spacing: .3px; padding: 2px 10px 18px 34px; white-space: nowrap; }
-  .logo { display: flex; gap: 3px; align-items: flex-end; height: 36px; }
-  .logo i { display: block; width: 6px; background: var(--color-text-primary); border-radius: 2px; }
-  .logo i:nth-child(1) { height: 16px; }
-  .logo i:nth-child(2) { height: 24px; }
-  .logo i:nth-child(3) { height: 34px; }
-  .logo i:nth-child(4) { height: 28px; }
+  /* Wordmark "Fluxo" quase invisível, como na referência (só o
+     fantasma do nome ao lado das barras). */
+  .marca .wordmark { font-size: 28px; font-weight: 500; color: rgba(255, 255, 255, 0.12); letter-spacing: .3px; }
+  html[data-theme="claro"] .marca .wordmark { color: rgba(58, 42, 30, 0.12); }
+  .logo { display: flex; gap: 6px; align-items: flex-end; height: 36px; }
+  .logo i { display: block; width: 9px; background: var(--color-text-primary); border-radius: 4.5px; }
+  .logo i:nth-child(1) { height: 20px; }
+  .logo i:nth-child(2) { height: 27px; }
+  .logo i:nth-child(3) { height: 38px; }
   .nav { display: flex; flex-direction: column; gap: 12px; margin-top: 56px; }
   .nav-item {
     display: flex; align-items: center; gap: 12px;
     width: 100%; text-align: left;
-    background: transparent; border: none; border-radius: var(--radius-sm);
-    padding: 12px 14px; font-size: 15px; font-weight: 600;
+    background: transparent; border: none; border-radius: 14px;
+    padding: 16px 14px; font-size: 19px; font-weight: 600;
     color: var(--color-text-secondary);
   }
   .nav-item:hover { background: var(--hover); color: var(--color-text-primary); }
@@ -145,7 +148,7 @@
     width: 28px; height: 28px; flex-shrink: 0; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
   }
-  .nav-item .icone svg { width: 18px; height: 18px; }
+  .nav-item .icone svg { width: 21px; height: 21px; }
   .nav-item.ativo .icone { background: rgba(255, 255, 255, 0.22); }
   html[data-theme="claro"] .nav-item.ativo .icone { background: rgba(58, 42, 30, 0.18); }
   .sidebar-rodape { margin-top: auto; display: flex; flex-direction: column; gap: 24px; padding: 0 4px; }
@@ -156,22 +159,25 @@
   }
   .tema-toggle button {
     background: transparent; border: none; border-radius: 999px;
-    width: 38px; height: 34px; font-size: 15px; line-height: 1;
+    width: 48px; height: 43px; line-height: 1;
     color: var(--color-text-secondary);
+    display: flex; align-items: center; justify-content: center;
   }
+  .tema-toggle button svg { width: 21px; height: 21px; }
   .tema-toggle button.ativo { background: var(--color-surface-dark); color: var(--color-text-primary); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
   .perfil {
     display: flex; align-items: center; gap: 10px; width: 100%;
-    padding: 4px 6px; font-size: 14px; font-weight: 600; white-space: nowrap;
+    padding: 4px 6px; font-size: 17px; font-weight: 600; white-space: nowrap;
     background: transparent; border: none; border-radius: var(--radius-sm);
     color: var(--color-text-primary); text-align: left;
   }
   .perfil:hover { background: var(--hover); }
   .perfil .avatar {
     width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%;
-    background: var(--color-surface-card); color: var(--texto-escuro);
+    background: #c4b5a8; color: var(--texto-escuro);
     display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
   }
+  html[data-theme="claro"] .perfil .avatar { background: #e8ddd2; }
   .perfil .nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .perfil .chevron { color: var(--color-text-secondary); font-size: 13px; flex-shrink: 0; }
 
@@ -188,8 +194,8 @@
      (~466px no total) estourava a tela de 320px e o sino e o "+"
      ficavam cortados (`.principal` tem overflow: hidden). */
   .navbar {
-    display: flex; align-items: center; gap: 14px;
-    padding: 32px 24px 0; flex-shrink: 0; z-index: 20; min-width: 0;
+    display: flex; align-items: center; gap: 18px;
+    padding: 37px 34px 0 29px; flex-shrink: 0; z-index: 20; min-width: 0;
   }
   .btn-menu-lateral {
     display: none; flex-shrink: 0; width: 44px; height: 44px;
@@ -200,17 +206,17 @@
   }
   .busca {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
-    height: 64px; padding: 0 20px; position: relative;
+    height: 64px; padding: 0 20px 0 27px; position: relative;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); border-radius: 999px;
     box-shadow: var(--sombra-painel);
   }
   .busca .icone-busca { color: var(--color-text-secondary); flex-shrink: 0; display: flex; }
-  .busca .icone-busca svg { width: 18px; height: 18px; }
+  .busca .icone-busca svg { width: 22px; height: 22px; }
   .busca input {
     flex: 1; min-width: 0; background: transparent; border: none; outline: none;
-    font-size: 15px; color: var(--color-text-primary);
+    font-size: 18px; color: var(--color-text-primary);
   }
   .busca .limpar-busca {
     background: transparent; border: none; font-size: 18px; line-height: 1;
@@ -242,13 +248,15 @@
   }
   .btn-circulo:hover { background-color: var(--hover-forte); }
   .btn-circulo svg { width: 22px; height: 22px; vertical-align: -3px; }
+  /* Ponto vermelho liso, como na referência (sem número; a contagem
+     continua no aria-label do botão, atualizada por atualizarSino). */
   .bolinha {
-    position: absolute; top: -2px; right: -2px;
-    min-width: 18px; height: 18px; padding: 0 4px;
-    background: #eb5a46; color: #fff; border-radius: 9px;
-    font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
-    border: 2px solid rgba(45, 30, 22, 0.6);
+    position: absolute; top: 1px; right: 3px;
+    width: 15px; height: 15px; min-width: 0; padding: 0;
+    background: radial-gradient(circle at 35% 30%, #ff8a6b, #e0452a 65%, #c93318);
+    border-radius: 50%; font-size: 0; line-height: 0; border: none;
   }
+  #btn-notificacoes { margin-left: 10px; }
   .fundo-sidebar {
     position: fixed; inset: 0; background: rgba(35, 20, 12, 0.45);
     z-index: 35; display: none;
@@ -262,13 +270,13 @@
      No desktop a scrollbar fica visível (nada escondido). */
   .barra-quadro {
     display: flex; align-items: center; gap: 14px;
-    padding: 20px 16px 20px 24px; margin: 28px 24px 0; flex-shrink: 0;
+    padding: 18px 16px 18px 24px; margin: 26px 34px 0 31px; flex-shrink: 0;
     overflow-x: auto;
     color: var(--color-text-primary);
     background-color: var(--color-surface-dark);
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid var(--borda-vidro); border-radius: 999px;
+    border: 1px solid var(--borda-vidro); border-radius: 24px;
     box-shadow: var(--sombra-painel);
   }
   .barra-quadro .spacer { flex: 1; }
@@ -277,25 +285,25 @@
      encolher o wrapper até ~0px no celular e o `<select>` transbordava
      por baixo das cores. Agora o título encolhe no máximo até 120px
      e o texto trunca com reticências (ver .seletor-quadro). */
-  #area-nome-quadro { display: flex; align-items: center; gap: 2px; min-width: 120px; }
+  #area-nome-quadro { display: flex; align-items: center; gap: 2px; min-width: 120px; margin-right: 29px; }
   .seletor-quadro {
     appearance: none; -webkit-appearance: none;
     background: transparent; border: none; outline: none;
-    font-size: 22px; font-weight: 700; color: var(--color-text-primary);
+    font-size: 28px; font-weight: 700; color: var(--color-text-primary);
     max-width: 300px; width: 100%; min-width: 0; text-overflow: ellipsis;
     cursor: pointer; padding: 4px 2px;
   }
   .seletor-quadro:hover { background: var(--hover); border-radius: 6px; }
   .chevron { color: var(--color-text-secondary); font-size: 14px; pointer-events: none; }
   #area-nome-quadro input {
-    font-size: 20px; font-weight: 700; border: 2px solid var(--color-primary);
+    font-size: 26px; font-weight: 700; border: 2px solid var(--color-primary);
     border-radius: 6px; padding: 2px 6px; width: 280px; max-width: 60vw; outline: none;
     background: var(--painel); color: var(--color-text-primary);
   }
-  .cores { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
-  #btn-cor-personalizada { flex-shrink: 0; } /* sem isto o "+" espremia em oval no celular */
+  .cores { display: flex; gap: 14px; align-items: center; flex-shrink: 0; }
+  #btn-cor-personalizada { flex-shrink: 0; margin-left: -10px; } /* sem isto o "+" espremia em oval no celular */
   .cor-dot {
-    width: 30px; height: 30px; border-radius: 50%;
+    width: 28px; height: 28px; border-radius: 50%;
     border: 2px solid rgba(255, 255, 255, 0.35); cursor: pointer; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;
     font-size: 15px; line-height: 1; color: var(--color-text-primary);
@@ -311,7 +319,7 @@
     white-space: nowrap;
   }
   .btn:hover { background: var(--hover-forte); }
-  .barra-quadro .btn { flex-shrink: 0; border-radius: 999px; padding: 12px 18px; } /* Compartilhar e Mais nunca espremem */
+  .barra-quadro .btn { flex-shrink: 0; border-radius: 12px; padding: 14px 18px; font-size: 18px; } /* Compartilhar e Mais nunca espremem */
   .btn-primario { background: linear-gradient(120deg, var(--color-primary), var(--color-accent)); color: #fff; border-color: transparent; }
   .btn-primario:hover { background: linear-gradient(120deg, #fbbf24, var(--color-primary)); }
   .btn-perigo { background: #eb5a46; color: #fff; border-color: transparent; }
@@ -326,8 +334,8 @@
      ela. As colunas têm max-height: 100%, então terminam acima da
      tab bar em vez de passar por baixo. */
   .quadro {
-    flex: 1; display: flex; align-items: flex-start; gap: 24px;
-    padding: 24px 24px; padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    flex: 1; display: flex; align-items: flex-start; gap: 17px;
+    padding: 27px 34px 31px 31px; padding-bottom: calc(132px + env(safe-area-inset-bottom));
     overflow-x: auto; overflow-y: hidden;
     background: transparent; min-height: 0;
   }
@@ -343,24 +351,24 @@
     background-color: var(--color-surface-dark);
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
+    border: 1px solid var(--borda-vidro); border-radius: 28px;
     box-shadow: var(--sombra-painel);
     color: var(--color-text-primary);
-    width: 312px; min-width: 312px; max-height: 100%;
+    width: 338px; min-width: 338px; max-height: 100%;
     display: flex; flex-direction: column;
   }
   .coluna-cabecalho {
     display: flex; align-items: center; gap: 8px;
-    padding: 16px 16px 10px; background: transparent; color: var(--color-text-primary);
+    padding: 20px 24px 16px 20px; background: transparent; color: var(--color-text-primary);
   }
   .coluna-titulo {
-    font-size: 17px; font-weight: 700; flex: 1; overflow: hidden;
+    font-size: 22px; font-weight: 700; flex: 1; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
     padding: 2px 4px; border-radius: 4px;
   }
   .coluna-titulo:hover { background: var(--hover); }
   .coluna-titulo input {
-    font-size: 16px; font-weight: 700; width: 100%; border: 2px solid var(--color-primary);
+    font-size: 20px; font-weight: 700; width: 100%; border: 2px solid var(--color-primary);
     border-radius: 4px; padding: 2px 4px; outline: none;
     background: var(--painel); color: var(--color-text-primary);
   }
@@ -374,36 +382,43 @@
     background: transparent; border: none; font-size: 16px; line-height: 1;
     color: var(--color-text-secondary); border-radius: 6px; padding: 4px 6px;
   }
+  .coluna-cabecalho .btn-menu { margin-left: 20px; }
   .btn-menu:hover { background: var(--hover); color: var(--color-text-primary); }
   .lista-cartoes {
-    padding: 2px 10px; overflow-y: auto; min-height: 8px;
+    padding: 2px 15px; overflow-y: auto; min-height: 8px;
     display: flex; flex-direction: column; gap: 10px;
   }
   .coluna-vazia {
-    color: var(--color-text-secondary); font-size: 14px; text-align: center;
-    padding: 24px 12px; border: 2px dashed var(--borda-vidro); border-radius: var(--radius-sm);
-    min-height: 96px; display: flex; align-items: center; justify-content: center;
+    color: var(--color-text-secondary); font-size: 18px; text-align: center;
+    padding: 24px 12px; border: 2px dashed rgba(255, 255, 255, 0.4); border-radius: var(--radius-sm);
+    min-height: 72px; display: flex; align-items: center; justify-content: center;
   }
+  html[data-theme="claro"] .coluna-vazia { border-color: rgba(58, 42, 30, 0.4); }
 
   /* ---------- Cartão ---------- */
   .cartao {
     background: var(--color-surface-card); color: var(--texto-escuro);
-    border-radius: 16px; padding: 12px 14px;
+    border-radius: 12px; padding: 16px 18px 14px;
     box-shadow: 0 2px 8px rgba(35, 20, 12, 0.18); cursor: grab; word-break: break-word;
   }
+  /* Linha do título com o segundo menu ⋮, como na referência
+     (um ⋮ no título e outro na linha de meta). */
+  .cartao-topo { display: flex; align-items: flex-start; gap: 8px; }
+  .cartao-topo .cartao-titulo { flex: 1; min-width: 0; }
+  .cartao-topo .cartao-menu { margin-top: 10px; }
   .cartao:hover { box-shadow: 0 4px 14px rgba(35, 20, 12, 0.28); }
   html[data-theme="claro"] .cartao:hover { background: #fff; }
   html[data-theme="escuro"] .cartao:hover { background: #fbf3e8; }
   .cartao.arrastando { opacity: .45; transform: rotate(2deg); }
   .etiqueta {
-    display: inline-block; font-size: 11px; font-weight: 700; line-height: 1;
-    padding: 5px 10px; border-radius: 999px; color: #fff; margin-bottom: 8px;
+    display: inline-block; font-size: 13px; font-weight: 700; line-height: 1;
+    padding: 7px 10px; border-radius: 999px; color: #fff; margin-bottom: 8px;
   }
   .etiqueta.alta { background: #eb5a46; }
-  .etiqueta.media { background: var(--color-primary); color: #2d1e16; }
+  .etiqueta.media { background: #eca531; color: #fff; }
   .etiqueta.baixa { background: #61bd4f; }
-  .cartao-titulo { font-size: 15px; line-height: 1.35; font-weight: 600; }
-  .cartao-meta { display: flex; gap: 10px; margin-top: 10px; font-size: 12px; color: rgba(45, 30, 22, 0.65); align-items: center; }
+  .cartao-titulo { font-size: 40px; line-height: 1.05; font-weight: 600; }
+  .cartao-meta { display: flex; gap: 10px; margin-top: 4px; font-size: 16px; color: rgba(45, 30, 22, 0.65); align-items: center; }
   html[data-theme="claro"] .cartao-meta { color: rgba(58, 42, 30, 0.65); }
   .cartao-meta .spacer { flex: 1; }
   .cartao-menu {
@@ -424,9 +439,9 @@
   /* ---------- Rodapé da coluna / adicionar lista ---------- */
   .rodape-coluna { padding: 10px; }
   .btn-adicionar-cartao {
-    width: 100%; text-align: left; background: var(--color-surface-glass);
-    border: none; border-radius: 12px; padding: 14px 12px;
-    font-size: 14px; font-weight: 600; color: var(--color-text-primary);
+    width: 100%; text-align: center; background: var(--color-surface-glass);
+    border: none; border-radius: 999px; padding: 20px 12px;
+    font-size: 15px; font-weight: 600; color: var(--color-text-primary);
   }
   .btn-adicionar-cartao:hover { background: var(--hover-forte); }
   .compositor { padding: 0 2px 2px; }
@@ -447,16 +462,16 @@
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     color: var(--color-text-primary); border: 1px solid var(--borda-vidro);
-    border-radius: 12px; min-width: 180px; padding: 18px 16px;
-    font-size: 15px; font-weight: 600; text-align: left; box-shadow: var(--sombra-painel);
+    border-radius: 22px; min-width: 180px; padding: 20px 20px;
+    font-size: 17px; font-weight: 600; text-align: left; box-shadow: var(--sombra-painel);
     flex-shrink: 0;
   }
   .btn-adicionar-lista:hover { background-color: var(--hover-forte); }
   .nova-lista {
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
-    width: 312px; min-width: 312px; padding: 10px; box-shadow: var(--sombra-painel);
+    border: 1px solid var(--borda-vidro); border-radius: 28px;
+    width: 338px; min-width: 338px; padding: 10px; box-shadow: var(--sombra-painel);
   }
   .nova-lista input {
     width: 100%; border: 2px solid var(--color-primary); border-radius: 6px;
@@ -467,8 +482,8 @@
   /* ---------- Visualização em lista ---------- */
   /* Mesmo respiro da tab bar que o .quadro (ver comentário lá). */
   .lista-visao {
-    flex: 1; overflow-y: auto; padding: 16px 24px; min-height: 0;
-    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    flex: 1; overflow-y: auto; padding: 27px 34px 27px 31px; min-height: 0;
+    padding-bottom: calc(132px + env(safe-area-inset-bottom));
     display: flex; flex-direction: column; gap: 16px;
   }
   .lista-grupo {
@@ -518,11 +533,11 @@
 
   /* ---------- Alternador de visualização ---------- */
   .alternador-visao {
-    position: fixed; right: calc(28px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 70;
+    position: fixed; right: calc(34px + env(safe-area-inset-right)); bottom: calc(63px + env(safe-area-inset-bottom)); z-index: 70;
     display: flex; gap: 6px; padding: 6px;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid var(--borda-vidro); border-radius: 999px;
+    border: 1px solid var(--borda-vidro); border-radius: 20px;
     box-shadow: var(--sombra-painel);
   }
   .alternador-visao button {
@@ -532,7 +547,7 @@
   }
   .alternador-visao button:hover { background: var(--hover); color: var(--color-text-primary); }
   .alternador-visao button.ativo { background: var(--color-surface-card); color: var(--texto-escuro); }
-  .alternador-visao button svg { width: 20px; height: 20px; }
+  .alternador-visao button svg { width: 22px; height: 22px; }
 
   /* ---------- Menu suspenso / notificações ---------- */
   .menu {
@@ -655,20 +670,20 @@
 
   /* ---------- Toasts ---------- */
   .toasts {
-    position: fixed; left: calc(var(--sidebar-largura) + 24px); bottom: calc(24px + env(safe-area-inset-bottom));
+    position: fixed; left: calc(var(--sidebar-largura) + 33px); bottom: calc(63px + env(safe-area-inset-bottom));
     display: flex; flex-direction: column; gap: 8px; z-index: 80; max-width: min(420px, calc(100vw - 32px));
   }
   .toast {
     background: var(--painel);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); color: var(--color-text-primary);
-    border-radius: 16px; padding: 18px 20px; font-size: 15px;
+    border-radius: 27px; padding: 18px 20px; font-size: 18px;
     box-shadow: 0 4px 16px rgba(35, 20, 12, 0.40);
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center; gap: 14px;
   }
   .toast .marca-ok {
     flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%;
-    background: #61bd4f; color: #fff; display: flex; align-items: center;
+    background: #3eaa53; color: #fff; display: flex; align-items: center;
     justify-content: center; font-size: 13px; font-weight: 700;
   }
   .toast.erro .marca-ok { background: #eb5a46; }
@@ -798,7 +813,7 @@
      escondido até entrar. Mesmo desenho do app (vidro escuro + laranja). -->
 <div class="tela-login" id="tela-login" hidden>
   <div class="login-cartao">
-    <div class="login-marca"><span class="logo"><i></i><i></i><i></i><i></i></span> Fluxo</div>
+    <div class="login-marca"><span class="logo"><i></i><i></i><i></i></span> Fluxo</div>
     <p class="login-sub">Seus quadros, tarefas e prazos em um só lugar.</p>
 
     <div id="painel-login">
@@ -873,7 +888,7 @@
 
   <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
     <div class="marca">
-      <span class="logo"><i></i><i></i><i></i><i></i></span>
+      <span class="logo"><i></i><i></i><i></i></span><span class="wordmark">Fluxo</span>
     </div>
     <nav class="nav" aria-label="Seções">
       <button type="button" class="nav-item ativo" id="nav-quadros"><span class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Quadros</button>
@@ -882,8 +897,8 @@
     </nav>
     <div class="sidebar-rodape">
       <div class="tema-toggle" role="group" aria-label="Tema">
-        <button type="button" id="btn-tema-claro" title="Tema claro" aria-label="Tema claro">☀</button>
-        <button type="button" id="btn-tema-escuro" title="Tema escuro" aria-label="Tema escuro">☾</button>
+        <button type="button" id="btn-tema-claro" title="Tema claro" aria-label="Tema claro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+        <button type="button" id="btn-tema-escuro" title="Tema escuro" aria-label="Tema escuro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
       </div>
       <button type="button" class="perfil" id="btn-perfil" aria-haspopup="menu" aria-label="Perfil e conta"><span class="avatar" id="perfil-avatar"></span><span class="nome" id="perfil-nome"></span><span class="chevron" aria-hidden="true">⌄</span></button>
     </div>
@@ -915,7 +930,7 @@
       <input type="color" id="input-cor" hidden aria-label="Escolher cor personalizada">
       <div class="spacer"></div>
       <button class="btn" id="btn-compartilhar" type="button">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         <span class="rotulo-compartilhar"> Compartilhar</span>
       </button>
       <span class="divisor-vertical" aria-hidden="true"></span>
@@ -1095,7 +1110,7 @@
 <div class="toasts" id="toasts"></div>
 <script>
 "use strict";
-const CORES_QUADRO = ["#0079bf", "#519839", "#d29034", "#b04632", "#89609e", "#00aecc"];
+const CORES_QUADRO = ["#1d6b96", "#4c8e2d", "#c87f07", "#c23d2c", "#8c4f8c", "#00aecc"];
 const PRIORIDADE_LABEL = { alta: "Alta", media: "Média", baixa: "Baixa" };
 
 const $ = (s) => document.querySelector(s);
@@ -1807,10 +1822,20 @@ function criarCartaoEl(cartao) {
   et.className = "etiqueta " + cartao.prioridade;
   et.textContent = PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade;
   el.appendChild(et);
+  const topo = document.createElement("div");
+  topo.className = "cartao-topo";
   const titulo = document.createElement("div");
   titulo.className = "cartao-titulo";
   titulo.textContent = cartao.titulo;
-  el.appendChild(titulo);
+  topo.appendChild(titulo);
+  const menuTopo = document.createElement("button");
+  menuTopo.type = "button";
+  menuTopo.className = "cartao-menu";
+  menuTopo.textContent = "⋮";
+  menuTopo.setAttribute("aria-label", "Opções do cartão");
+  menuTopo.addEventListener("click", (ev) => { ev.stopPropagation(); abrirMenuCartao(ev, cartao); });
+  topo.appendChild(menuTopo);
+  el.appendChild(topo);
 
   const meta = document.createElement("div");
   meta.className = "cartao-meta";
@@ -1822,7 +1847,7 @@ function criarCartaoEl(cartao) {
   if (cartao.dataLimite) {
     const p = document.createElement("span");
     p.className = classePrazo(cartao.dataLimite);
-    p.textContent = "◷ " + rotuloPrazo(cartao.dataLimite);
+    p.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>'; p.appendChild(document.createTextNode(" " + rotuloPrazo(cartao.dataLimite)));
     meta.appendChild(p);
   }
   if (cartao.subtarefasTotal) {
@@ -1901,7 +1926,7 @@ function renderizarLista() {
       if (cartao.dataLimite) {
         const p = document.createElement("span");
         p.className = classePrazo(cartao.dataLimite);
-        p.textContent = "◷ " + rotuloPrazo(cartao.dataLimite);
+        p.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>'; p.appendChild(document.createTextNode(" " + rotuloPrazo(cartao.dataLimite)));
         linha.appendChild(p);
       }
       if (cartao.subtarefasTotal) {
@@ -1995,6 +2020,7 @@ async function atualizarSino() {
   const naoLidas = itens.filter((i) => !lidas.has(i.chave));
   bolinha.textContent = naoLidas.length > 9 ? "9+" : String(naoLidas.length);
   bolinha.hidden = naoLidas.length === 0;
+  $("#btn-notificacoes").setAttribute("aria-label", naoLidas.length === 0 ? "Notificações" : `Notificações (${naoLidas.length} não lida${naoLidas.length === 1 ? "" : "s"})`);
 }
 
 async function abrirPainelNotificacoes(ev) {
