@@ -92,6 +92,17 @@ class SegurancaTest {
         assertEquals("203.0.113.9", ipDeXff("1.2.3.4, 203.0.113.9, "))
     }
 
+    // ------------------------- 3. Cookie OAuth com Secure só em HTTPS -------------------------
+
+    @Test
+    fun `cookieStateSeguro so em https e nunca em http local`() {
+        assertTrue(cookieStateSeguro("https://fluxo-elisonaraujos-projects.vercel.app"))
+        assertTrue(cookieStateSeguro("https://exemplo.com"))
+        assertFalse(cookieStateSeguro("http://localhost:8080"))
+        assertFalse(cookieStateSeguro("http://192.168.0.10:8080"))
+        assertFalse(cookieStateSeguro(""))
+    }
+
     // ------------------------- 4. Bloqueio progressivo de login -------------------------
 
     @Test

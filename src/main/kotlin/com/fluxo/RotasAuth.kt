@@ -101,11 +101,21 @@ class OAuthState(private val repoAuth: RepositorioAuth) {
         repoAuth.consumirOAuthState(Tokens.hash(state))
 }
 
+/**
+ * O cookie de state OAuth só leva `Secure` quando o app roda em HTTPS
+ * (produção, via APP_BASE_URL): com `Secure`, o navegador nunca o envia
+ * por HTTP — mas no desenvolvimento local (http://localhost:8080) o
+ * cookie com `Secure` seria descartado e o login Google quebraria.
+ * Função pura para o teste não depender da variável de ambiente.
+ */
+fun cookieStateSeguro(base: String): Boolean = base.startsWith("https://")
+
 private fun ApplicationCall.emitirCookieStateOAuth(state: String) {
     response.cookies.append(
         Cookie(
             COOKIE_STATE_OAUTH, state,
             maxAge = 600, path = "/", httpOnly = true,
+            secure = cookieStateSeguro(baseUrl()),
             extensions = mapOf("SameSite" to "Lax")
         )
     )
@@ -116,6 +126,7 @@ private fun ApplicationCall.limparCookieStateOAuth() {
         Cookie(
             COOKIE_STATE_OAUTH, "",
             maxAge = 0, path = "/", httpOnly = true,
+            secure = cookieStateSeguro(baseUrl()),
             extensions = mapOf("SameSite" to "Lax")
         )
     )
