@@ -31,11 +31,15 @@ sealed interface ConfigBanco {
  * simplifica as renumerações de posição — o padrão do Vendi provou
  * que o custo é desprezível para uso individual).
  *
- * Migrações: SQLite usa `PRAGMA user_version` (v3); Postgres usa a
+ * Migrações: SQLite usa `PRAGMA user_version` (v4); Postgres usa a
  * tabela `meta` (chave `versao`). O DDL é o mesmo modelo nos dois
  * dialetos — só muda a sintaxe de identidade/autoincremento.
  * v2 adiciona a flag `arquivado` em quadros (arquivamento sem apagar).
  * v3 cria `subtarefas`, `comentarios` e `anexos` (checklist, comentários e anexos do cartão).
+ * v4 cria `usuarios`, `sessoes` e `codigos_verificacao` (login com
+ * e-mail+senha e Google) e adiciona `usuario_id` em quadros — os
+ * quadros antigos ficam com NULL e são adotados pela primeira conta
+ * que fizer login (ver [RepositorioAuth.adotarOrfaos]).
  */
 class Banco(val config: ConfigBanco) {
     val modo: ModoBanco = when (config) {
@@ -96,6 +100,7 @@ class Banco(val config: ConfigBanco) {
                             nome TEXT NOT NULL,
                             cor TEXT NOT NULL DEFAULT '#0079bf',
                             arquivado INTEGER NOT NULL DEFAULT 0,
+                            usuario_id INTEGER,
                             created_at INTEGER NOT NULL
                         )
                         """.trimIndent()
@@ -204,6 +209,75 @@ class Banco(val config: ConfigBanco) {
                     stmt.executeUpdate("PRAGMA user_version = 3")
                 }
             }
+            if (versao < 4) {
+                conexao.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        """
+                        CREATE TABLE IF NOT EXISTS usuarios (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            email TEXT NOT NULL UNIQUE,
+                            nome TEXT,
+                            senha_hash TEXT,
+                            provider TEXT NOT NULL DEFAULT 'email'
+                                CHECK (provider IN ('email', 'google')),
+                            provider_id TEXT,
+                            email_verificado INTEGER NOT NULL DEFAULT 0,
+                            created_at INTEGER NOT NULL,
+                            UNIQUE(provider, provider_id)
+                        )
+                        """.trimIndent()
+                    )
+                    stmt.executeUpdate(
+                        """
+                        CREATE TABLE IF NOT EXISTS sessoes (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+                            token_hash TEXT NOT NULL UNIQUE,
+                            created_at INTEGER NOT NULL,
+                            expira_em INTEGER NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    stmt.executeUpdate(
+                        "CREATE INDEX IF NOT EXISTS idx_sessoes_token ON sessoes(token_hash)"
+                    )
+                    stmt.executeUpdate(
+                        """
+                        CREATE TABLE IF NOT EXISTS codigos_verificacao (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            email TEXT NOT NULL,
+                            codigo_hash TEXT NOT NULL,
+                            tentativas INTEGER NOT NULL DEFAULT 0,
+                            created_at INTEGER NOT NULL,
+                            expira_em INTEGER NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    stmt.executeUpdate(
+                        "CREATE INDEX IF NOT EXISTS idx_codigos_email ON codigos_verificacao(email)"
+                    )
+                    // Bancos v3: adiciona o dono dos quadros sem tocar
+                    // nos dados. O `PRAGMA table_info` protege o caso do
+                    // banco novo, que já nasce com a coluna (v1 + v4 juntas).
+                    // Sem FK na coluna: o Postgres não aceita REFERENCES
+                    // para uma tabela criada depois no mesmo DDL, e os dois
+                    // dialetos ficam iguais — a posse é imposta pela
+                    // aplicação (ver Repositorio.quadroPertenceA).
+                    val temColuna = stmt.executeQuery("PRAGMA table_info(quadros)").use { rs ->
+                        var achou = false
+                        while (rs.next()) {
+                            if (rs.getString("name") == "usuario_id") achou = true
+                        }
+                        achou
+                    }
+                    if (!temColuna) {
+                        stmt.executeUpdate(
+                            "ALTER TABLE quadros ADD COLUMN usuario_id INTEGER"
+                        )
+                    }
+                    stmt.executeUpdate("PRAGMA user_version = 4")
+                }
+            }
         }
     }
 
@@ -230,6 +304,7 @@ class Banco(val config: ConfigBanco) {
                             nome TEXT NOT NULL,
                             cor TEXT NOT NULL DEFAULT '#0079bf',
                             arquivado INTEGER NOT NULL DEFAULT 0,
+                            usuario_id BIGINT,
                             created_at BIGINT NOT NULL
                         )
                         """.trimIndent()
@@ -353,6 +428,78 @@ class Banco(val config: ConfigBanco) {
                         try {
                             stmt.executeUpdate(
                                 "INSERT INTO meta (chave, valor) VALUES ('versao', '3')"
+                            )
+                        } catch (e: java.sql.SQLException) {
+                            if (e.sqlState != "23505") throw e
+                        }
+                    }
+                }
+            }
+            if (lerVersaoPostgres() < 4) {
+                conexao.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        """
+                        CREATE TABLE IF NOT EXISTS usuarios (
+                            id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                            email TEXT NOT NULL UNIQUE,
+                            nome TEXT,
+                            senha_hash TEXT,
+                            provider TEXT NOT NULL DEFAULT 'email'
+                                CHECK (provider IN ('email', 'google')),
+                            provider_id TEXT,
+                            email_verificado INTEGER NOT NULL DEFAULT 0,
+                            created_at BIGINT NOT NULL,
+                            UNIQUE(provider, provider_id)
+                        )
+                        """.trimIndent()
+                    )
+                    stmt.executeUpdate(
+                        """
+                        CREATE TABLE IF NOT EXISTS sessoes (
+                            id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                            usuario_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+                            token_hash TEXT NOT NULL UNIQUE,
+                            created_at BIGINT NOT NULL,
+                            expira_em BIGINT NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    stmt.executeUpdate(
+                        "CREATE INDEX IF NOT EXISTS idx_sessoes_token ON sessoes(token_hash)"
+                    )
+                    stmt.executeUpdate(
+                        """
+                        CREATE TABLE IF NOT EXISTS codigos_verificacao (
+                            id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                            email TEXT NOT NULL,
+                            codigo_hash TEXT NOT NULL,
+                            tentativas INTEGER NOT NULL DEFAULT 0,
+                            created_at BIGINT NOT NULL,
+                            expira_em BIGINT NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    stmt.executeUpdate(
+                        "CREATE INDEX IF NOT EXISTS idx_codigos_email ON codigos_verificacao(email)"
+                    )
+                    // Bancos v3: adiciona o dono dos quadros sem tocar
+                    // nos dados (o banco novo já nasce com a coluna).
+                    val temColuna = stmt.executeQuery(
+                        "SELECT 1 FROM information_schema.columns " +
+                            "WHERE table_name = 'quadros' AND column_name = 'usuario_id'"
+                    ).use { rs -> rs.next() }
+                    if (!temColuna) {
+                        stmt.executeUpdate(
+                            "ALTER TABLE quadros ADD COLUMN usuario_id BIGINT"
+                        )
+                    }
+                    val atualizados4 = stmt.executeUpdate(
+                        "UPDATE meta SET valor = '4' WHERE chave = 'versao'"
+                    )
+                    if (atualizados4 == 0) {
+                        try {
+                            stmt.executeUpdate(
+                                "INSERT INTO meta (chave, valor) VALUES ('versao', '4')"
                             )
                         } catch (e: java.sql.SQLException) {
                             if (e.sqlState != "23505") throw e

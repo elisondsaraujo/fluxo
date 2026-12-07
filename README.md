@@ -9,9 +9,16 @@ O projeto nasceu de uma engenharia reversa do conceito de Kanban
 caso de um consultório médico — e foi reconstruído do zero como produto,
 não como exercício de aula.
 
-> **v1 é uso individual, sem login.** Não há autenticação nem
-> multiusuário ainda — isso está nos próximos passos. O app começa
-> vazio, pronto para uso real: não há cartões nem quadros de demonstração.
+> **Login (v4):** o app exige conta — Google ou e-mail + senha com
+> código de verificação. Todas as rotas `/api/*` (exceto `/health` e
+> `/api/auth/*`) exigem `Authorization: Bearer` e só enxergam os
+> quadros da conta logada. O app começa vazio, pronto para uso real:
+> não há cartões nem quadros de demonstração.
+>
+> **Adoção de quadros antigos:** quadros criados antes do login não
+> têm dono (`usuario_id` NULL) e são adotados pela primeira conta que
+> fizer login depois da migração. É um app de um usuário só — a
+> adoção acontece uma única vez, na primeira sessão criada.
 
 ## Banco de dados: SQLite local ou Postgres na nuvem
 
@@ -30,6 +37,22 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
 
 ## Funcionalidades
 
+- **Login:** Google (OAuth2, authorization code flow com `state`
+  anti-CSRF em cookie HttpOnly) ou e-mail + senha com verificação por
+  código de 6 dígitos (Resend). Criar conta, esqueci a senha
+  (redefinição por código) e sair — tudo na tela de login, no mesmo
+  desenho do app. O perfil no rodapé da sidebar mostra o nome real
+  da sessão (do Google ou informado no cadastro; sem nome, usa o
+  prefixo do e-mail) com as iniciais no avatar — nunca um nome fixo.
+  O menu do perfil (chevron) mostra o e-mail da sessão e o Sair.
+  Senhas em PBKDF2-HMAC-SHA256 com 600.000 iterações; sessões só com
+  hash SHA-256 do token (30 dias); códigos só com hash (10 min,
+  máx. 5 tentativas, reenvio após 60 s). Rate limit: 10 tentativas
+  por IP+e-mail em 15 min + agregado 200/IP/15 min nas rotas de
+  auth. Sem as credenciais do Google, o botão fica desabilitado
+  (`/api/auth/google` → 501); sem a chave do Resend, `email: false`
+  e as rotas que precisam enviar retornam 502. O código de
+  verificação nunca vai para o log.
 - **Quadros:** criar, renomear, duplicar, arquivar/restaurar, excluir,
   trocar a cor de fundo (cores prontas ou personalizada com o seletor
   de cor), listar. Quadros arquivados ficam fora do seletor e podem
@@ -37,6 +60,7 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
 - **Colunas:** criar, renomear, excluir, reordenar (menu da coluna).
 - **Cartões:** criar, editar (título, descrição, prioridade, data
   limite), mover entre colunas e reordenar por arrastar e soltar, excluir.
+  O menu `⋮` de cada cartão abre os detalhes ou exclui o cartão.
 - **Gerenciamento de tarefas:** o modal de detalhe do cartão tem
   descrição, prazo, prioridade, **subtarefas** (checklist com
   progresso `✓ x/y` no cartão e na lista), **comentários** e
@@ -48,10 +72,14 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   - **Consultório Médico** — Agendado / Triagem / Em consulta /
     Concluído / Cancelado.
 - **Layout (redesign):** sidebar com Quadros, Arquivados e
-  Configurações (tema claro/escuro persistido e perfil do usuário),
+  Configurações (tema claro/escuro persistido e perfil da sessão),
   navbar com busca global, sino de notificações e criação rápida,
-  barra do quadro com seletor, cores, Compartilhar (copiar link com
-  `?quadro=id`) e menu Mais (renomear, arquivar, duplicar, excluir).
+  barra do quadro com seletor (a última opção, "＋ Novo quadro",
+  abre a criação), cores, Compartilhar (copiar link com
+  `?quadro=id`) e menu Mais (novo quadro, renomear, arquivar,
+  duplicar, excluir). O botão "＋ Adicionar outra" cria uma lista.
+  Colunas com contador circular de cartões e menu `⋯` (renomear,
+  mover, excluir).
 - **Busca global:** filtra em tempo real por título, descrição,
   prioridade e prazo do cartão, e sugere quadros pelo nome (clicar
   abre o quadro). Não altera nem exclui dados — limpar a busca
@@ -109,6 +137,13 @@ docker run -p 8080:8080 -e DATABASE_URL=postgres://usuario:senha@host:5432/neond
 | `DATABASE_URL` | — | URL do Postgres (`postgres://...`, formato do Neon). Quando definida, manda sobre o SQLite. Obrigatória na Vercel. |
 | `PORT` | `8080` | Porta do servidor (a Vercel injeta `PORT`, padrão 80) |
 | `DB_PATH` | `fluxo.db` | Caminho do banco SQLite (só quando não há `DATABASE_URL`) |
+| `APP_BASE_URL` | — | URL pública do app (ex.: `https://fluxo-elisonaraujos-projects.vercel.app`). Obrigatória só quando o Google está configurado (fail-fast no boot sem ela, para o redirect do OAuth sair certo); sem Google, é opcional. Local: `http://localhost:8080` (o callback local usa essa URL). |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Credenciais OAuth do Google Cloud (console.cloud.google.com/apis/credentials). Sem elas, o login com Google fica desabilitado (501). Redirect URI: `<APP_BASE_URL>/api/auth/google/callback`. |
+| `RESEND_API_KEY` | — | Chave da API do Resend (envio dos códigos por e-mail). Sem ela, `email: false` e as rotas que precisam enviar retornam 502. |
+| `RESEND_FROM` | `Fluxo <onboarding@resend.dev>` | Remetente dos e-mails de código. Sem domínio verificado no Resend, o remetente padrão só envia para o e-mail da própria conta Resend. |
+
+> Nunca colar segredos no chat nem no repositório — as chaves vão em
+> variáveis de ambiente (na Vercel: Settings → Environment Variables).
 
 ## Deploy na Vercel
 
@@ -135,7 +170,15 @@ app como Function. O servidor escuta em `$PORT` e o banco é o Neon
 4. **Conferir as variáveis** em Settings → Environment Variables:
    `DATABASE_URL` deve estar lá (injetada pela integração do Neon,
    ou colada manualmente se o banco foi criado fora da Vercel).
-   Sem ela, o app usa SQLite efêmero e perde os dados.
+   Sem ela, o app usa SQLite efêmero e perde os dados. Para o
+   login funcionar de verdade, acrescentar também
+   `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` (cliente OAuth
+   criado no Google Cloud, com o redirect
+   `https://<projeto>.vercel.app/api/auth/google/callback`) e
+   `RESEND_API_KEY` (chave do Resend, para o envio dos códigos por
+   e-mail) — e `APP_BASE_URL` com a URL pública do app. Sem essas
+   variáveis, o login com Google fica desabilitado e o e-mail não
+   envia código (o app sobe normalmente, só com o login limitado).
 5. **Deploy** e abrir `https://<projeto>.vercel.app/health` — tem
    que responder `{"status":"ok"}`.
 
@@ -153,7 +196,28 @@ app como Function. O servidor escuta em `$PORT` e o banco é o Neon
 
 Base: `http://localhost:8080/api`. Todas as respostas são JSON.
 Erros devolvem `{"erro": "..."}` com 400 (entrada inválida) ou 404
-(recurso não encontrado).
+(recurso não encontrado). **Todas as rotas `/api/*`, exceto
+`/health` e `/api/auth/*`, exigem `Authorization: Bearer <token>`**
+e só enxergam os dados da conta logada — sem token, 401; recurso de
+outra conta, 404.
+
+### Autenticação (`/api/auth/*`)
+
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| `GET` | `/api/auth/config` | `{"google": bool, "email": bool}` conforme as variáveis |
+| `POST` | `/api/auth/registrar` | Cria a conta: `{email, senha, nome?}` — responde **sempre 201** genérico, sem revelar se o e-mail já existe. O nome é opcional; vazio, usa o prefixo do e-mail. |
+| `POST` | `/api/auth/verificar` | Confirma o código: `{email, codigo}` → `{token, usuario}` |
+| `POST` | `/api/auth/login` | `{email, senha}` — só com e-mail verificado; login de não-verificada **não** reenvia código (403 orientando o botão de reenvio) |
+| `POST` | `/api/auth/reenviar-codigo` | Reenvia o código: `{email}` — intervalo mínimo de 60 s (429 antes disso) |
+| `POST` | `/api/auth/logout` | Revoga a sessão atual |
+| `GET` | `/api/auth/eu` | `{id, email, nome, provider, emailVerificado}` da sessão |
+| `POST` | `/api/auth/esqueci-senha` | `{email}` — sempre 200 genérico (não revela se a conta existe) |
+| `POST` | `/api/auth/redefinir-senha` | `{email, codigo, novaSenha}` — reusa `codigos_verificacao` (um código por e-mail: redefinir invalida o código de cadastro e vice-versa) e marca o e-mail como verificado; revoga todas as sessões |
+| `GET` | `/api/auth/google` | Inicia o OAuth do Google (redirect; sem credenciais → 501) |
+| `GET` | `/api/auth/google/callback` | Callback do Google — devolve o app com `#token=` no fragmento (nunca enviado ao servidor). Vinculação estrita: e-mail com outro provider, ou mesmo provider com outro `sub`, dá conflito (nada criado/vinculado, nenhuma sessão). |
+
+### Quadros, colunas, cartões e tarefas
 
 | Método | Rota | Descrição |
 | --- | --- | --- |
@@ -199,15 +263,21 @@ fluxo/
 ├── Dockerfile                  # deploy (Vercel, Container preset)
 ├── src/main/kotlin/com/fluxo/
 │   ├── Application.kt          # main + configuração do Ktor
-│   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações
+│   ├── Autenticacao.kt         # senhas (PBKDF2), tokens, códigos, e-mail (MX), rate limit
+│   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações v1–v4
+│   ├── EmailFluxo.kt           # envio de códigos via Resend
+│   ├── GoogleOAuth.kt          # OAuth2 do Google (code flow + userinfo)
+│   ├── HttpFluxo.kt            # cliente HTTP (token do Google, Resend)
 │   ├── Modelos.kt              # DTOs, modelos de quadro, validação
 │   ├── Repositorio.kt          # CRUD de quadros, colunas e cartões
-│   └── Rotas.kt                # API REST
+│   ├── RepositorioAuth.kt      # usuários, sessões, códigos, adoção de órfãos
+│   ├── Rotas.kt                # API REST (com guarda de auth por rota)
+│   └── RotasAuth.kt            # rotas /api/auth/*
 ├── src/main/resources/static/
 │   └── index.html              # frontend (arquivo único, sem build)
 └── src/test/kotlin/com/fluxo/
-    ├── FluxoTest.kt            # 33 testes (JUnit 5, SQLite)
-    └── FluxoPostgresTest.kt    # 19 testes (JUnit 5, dialeto Postgres via H2)
+    ├── FluxoTest.kt            # 77 testes (JUnit 5, SQLite)
+    └── FluxoPostgresTest.kt    # testes no dialeto Postgres via H2
 ```
 
 ## Testes
@@ -221,29 +291,31 @@ gradle test
 > CI antes de considerar um deploy validado — nesta VM a verificação
 > usa `kotlinc` + JUnit Console (ver `~/workspace/fluxo-scripts/`).
 
-Verificação local feita aqui: **52/52 testes** (33 no caminho
-SQLite + 19 no caminho Postgres, via H2 em modo PostgreSQL),
-**e2e 57/57** no SQLite (servidor no ar, API exercitada, tarefas
-com subtarefas/comentários/anexos, arquivamento e duplicação,
-persistência após reiniciar) + **e2e 23/23** no caminho Postgres
-(servidor com `DATABASE_URL` apontando para o H2 em modo
-PostgreSQL) + **teste de frontend 30/30** em jsdom (busca, lista,
-tema, notificações, compartilhar, arquivar/restaurar/duplicar pela
-UI, prazos relativos e modal de detalhe com subtarefas e comentários).
+Verificação local feita aqui: **77/77 testes** (SQLite + Postgres via
+H2 em modo PostgreSQL), **e2e 93/93** no SQLite (servidor no ar, auth
+completa com código carimbado no banco de teste, isolamento por
+usuário, tarefas com subtarefas/comentários/anexos, arquivamento e
+duplicação, persistência após reiniciar) + **e2e 34/34** no caminho
+Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo
+PostgreSQL) + **teste de frontend 48/48** em jsdom (tela de login,
+perfil com o nome da sessão, estados vazios por display computado,
+busca, lista, tema, notificações, compartilhar, criação rápida,
+configurações, arquivar/restaurar/duplicar pela UI, menu do cartão,
+menu do perfil com Sair, prazos relativos e modal de detalhe com
+subtarefas e comentários).
 
-> Não verificado localmente: conexão real com o Neon (sem conta) e
-> o deploy real na Vercel (sem Docker nesta VM e sem conta). O
-> caminho Postgres foi validado por compilação, revisão e testes
-> contra o H2 em modo PostgreSQL — rodar o `gradle test` e o
-> primeiro deploy é o passo que falta.
+> Não verificado localmente: o fluxo real do Google e do Resend (sem
+> credenciais nesta VM), a conexão real com o Neon (o caminho
+> Postgres foi validado contra o H2 em modo PostgreSQL — o carimbo
+> do código no e2e Postgres para o servidor e volta a subir, porque
+> o AUTO_SERVER do H2 não aceita conexão TCP nesta VM) e o deploy
+> real na Vercel (sem Docker nesta VM). Rodar o `gradle test` na
+> máquina/CI antes do merge.
 
 ## Próximos passos (v2)
 
-- Login multiusuário (email + senha, como no Vendi) e quadros por usuário.
 - Membros e atribuição de cartões (o Compartilhar hoje só copia o
   link — não há convites nem permissões, porque o app é de uso
-  individual sem login).
-- Gerenciamento de tarefas no cartão: subtarefas, comentários e
-  anexos (entregue na v3).
+  individual com uma conta só).
 - Arquivar cartões em vez de excluir.
 - Lembretes com data/hora (hoje o sino só cobre prazo vencido/hoje).

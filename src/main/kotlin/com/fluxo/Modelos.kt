@@ -162,6 +162,46 @@ data class EditarSubtarefaRequest(
 data class CriarComentarioRequest(val texto: String)
 
 // ---------------------------------------------------------------------------
+// Autenticação (login com e-mail+senha e Google)
+// ---------------------------------------------------------------------------
+
+@Serializable
+data class RegistrarRequest(val email: String, val senha: String, val nome: String? = null)
+
+@Serializable
+data class VerificarRequest(val email: String, val codigo: String)
+
+@Serializable
+data class LoginRequest(val email: String, val senha: String)
+
+@Serializable
+data class ReenviarRequest(val email: String)
+
+@Serializable
+data class EsqueciSenhaRequest(val email: String)
+
+@Serializable
+data class RedefinirSenhaRequest(val email: String, val codigo: String, val novaSenha: String)
+
+@Serializable
+data class AuthConfig(val google: Boolean, val email: Boolean)
+
+@Serializable
+data class UsuarioPublico(
+    val id: Long,
+    val email: String,
+    val nome: String?,
+    val provider: String,
+    val emailVerificado: Boolean
+)
+
+@Serializable
+data class SessaoResposta(val token: String, val usuario: UsuarioPublico)
+
+@Serializable
+data class MensagemResposta(val ok: Boolean, val mensagem: String)
+
+// ---------------------------------------------------------------------------
 // Modelos de quadro — só colunas, nunca cartões de demonstração.
 // O app começa vazio, pronto para uso real.
 // ---------------------------------------------------------------------------

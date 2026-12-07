@@ -15,11 +15,13 @@ import kotlin.test.assertTrue
 class FluxoTest {
     private lateinit var banco: Banco
     private lateinit var repo: Repositorio
+    private lateinit var repoAuth: RepositorioAuth
 
     @BeforeEach
     fun setup() {
         banco = Banco(":memory:")
         repo = Repositorio(banco)
+        repoAuth = RepositorioAuth(banco)
     }
 
     @AfterEach
@@ -30,12 +32,12 @@ class FluxoTest {
     // ------------------------- Banco / migração -------------------------
 
     @Test
-    fun `migracao cria tabelas e marca user_version 3`() {
+    fun `migracao cria tabelas e marca user_version 4`() {
         assertTrue(banco.ping())
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("PRAGMA user_version").use { rs ->
                 assertTrue(rs.next())
-                assertEquals(3, rs.getInt(1))
+                assertEquals(4, rs.getInt(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -44,11 +46,24 @@ class FluxoTest {
                 assertTrue(rs.next())
                 assertEquals(3, rs.getInt(1))
             }
+            // Tabelas de auth (v4) e a coluna de dono dos quadros.
+            stmt.executeQuery(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
+                    "AND name IN ('usuarios', 'sessoes', 'codigos_verificacao')"
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(3, rs.getInt(1))
+            }
+            stmt.executeQuery("PRAGMA table_info(quadros)").use { rs ->
+                val colunas = mutableListOf<String>()
+                while (rs.next()) colunas += rs.getString("name")
+                assertTrue(colunas.contains("usuario_id"))
+            }
         }
     }
 
     @Test
-    fun `migracao v1 para v3 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao v1 para v4 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v1-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -82,7 +97,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(3, rs.getInt(1))
+                        assertEquals(4, rs.getInt(1))
                     }
                 }
                 val lista = repoV3.listarQuadros()
@@ -98,7 +113,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v2 para v3 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao v2 para v4 cria tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v2-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -139,7 +154,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(3, rs.getInt(1))
+                        assertEquals(4, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -573,4 +588,477 @@ class FluxoTest {
         // O conteúdo do anexo NÃO vem no detalhe (só no download).
         assertNull(repo.buscarCartaoDetalhe(9999))
     }
+
+    // ------------------------- Auth — migração v4 -------------------------
+
+    @Test
+    fun `migracao v3 para v4 cria tabelas de auth e coluna usuario_id sem perder dados`() {
+        val arquivo = File.createTempFile("fluxo-v3-", ".db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        "CREATE TABLE quadros (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "nome TEXT NOT NULL, cor TEXT NOT NULL DEFAULT '#0079bf', " +
+                            "arquivado INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE colunas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "quadro_id INTEGER NOT NULL REFERENCES quadros(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE cartoes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "coluna_id INTEGER NOT NULL REFERENCES colunas(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', " +
+                            "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    // A v3 já tem as tabelas de tarefas (buscarQuadro
+                    // conta subtarefas) — a fixture v3 precisa delas.
+                    stmt.executeUpdate(
+                        "CREATE TABLE subtarefas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, concluida INTEGER NOT NULL DEFAULT 0, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE comentarios (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "texto TEXT NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE anexos (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, tipo_mime TEXT NOT NULL DEFAULT 'application/octet-stream', " +
+                            "tamanho INTEGER NOT NULL, conteudo BLOB NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO quadros (nome, cor, arquivado, created_at) VALUES ('Antigo', '#0079bf', 0, 1)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO colunas (quadro_id, nome, posicao, created_at) VALUES (1, 'A fazer', 0, 1)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO cartoes (coluna_id, titulo, descricao, prioridade, posicao, created_at) " +
+                            "VALUES (1, 'Tarefa antiga', '', 'media', 0, 1)"
+                    )
+                    stmt.executeUpdate("PRAGMA user_version = 3")
+                }
+            }
+            val bancoV4 = Banco(arquivo.absolutePath)
+            try {
+                val repoV4 = Repositorio(bancoV4)
+                val repoAuthV4 = RepositorioAuth(bancoV4)
+                bancoV4.conexao.createStatement().use { stmt ->
+                    stmt.executeQuery("PRAGMA user_version").use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(4, rs.getInt(1))
+                    }
+                    stmt.executeQuery(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
+                            "AND name IN ('usuarios', 'sessoes', 'codigos_verificacao')"
+                    ).use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(3, rs.getInt(1))
+                    }
+                }
+                // Dados preservados e o quadro antigo continua órfão
+                // (usuario_id NULL) até a primeira conta adotá-lo.
+                val quadro = repoV4.buscarQuadro(1)!!
+                assertEquals("Antigo", quadro.nome)
+                assertEquals("Tarefa antiga", quadro.colunas[0].cartoes[0].titulo)
+                assertFalse(repoV4.quadroPertenceA(1, 9999))
+                val usuarioId = repoAuthV4.criarUsuarioEmail(
+                    "dono@exemplo.com", Senhas.hash("senha-boa-123")
+                )!!
+                assertEquals(1, repoAuthV4.adotarOrfaos(usuarioId))
+                assertTrue(repoV4.quadroPertenceA(1, usuarioId))
+                assertEquals(listOf(1L), repoV4.listarQuadrosPara(usuarioId).map { it.id })
+            } finally {
+                bancoV4.fechar()
+            }
+        } finally {
+            arquivo.delete()
+        }
+    }
+
+    // ------------------------- Auth — senhas -------------------------
+
+    @Test
+    fun `senha hash pbkdf2 verifica certo e errado e nunca repete o hash`() {
+        val hash1 = Senhas.hash("senha-boa-123")
+        val hash2 = Senhas.hash("senha-boa-123")
+        assertTrue(hash1.startsWith("pbkdf2\$600000\$"))
+        assertEquals(600000, Senhas.iteracoesDe(hash1))
+        assertTrue(Senhas.verificar("senha-boa-123", hash1))
+        assertFalse(Senhas.verificar("senha-errada", hash1))
+        // Sal aleatório: o mesmo texto gera hashes diferentes.
+        assertTrue(hash1 != hash2)
+        assertTrue(Senhas.verificar("senha-boa-123", hash2))
+        // Hash inválido ou vazio nunca valida.
+        assertFalse(Senhas.verificar("senha-boa-123", "não-é-um-hash"))
+        assertFalse(Senhas.verificar("senha-boa-123", ""))
+    }
+
+    @Test
+    fun `tamanho da senha cadastro 8 a 128 e login ate 1024`() {
+        assertNotNull(Senhas.erroTamanhoCadastro("curta"))
+        assertNotNull(Senhas.erroTamanhoCadastro("a".repeat(129)))
+        assertNull(Senhas.erroTamanhoCadastro("senha-boa-123"))
+        assertNull(Senhas.erroTamanhoCadastro("a".repeat(128)))
+        assertFalse(Senhas.aceitaNoLogin("a".repeat(1025)))
+        assertTrue(Senhas.aceitaNoLogin("a".repeat(1024)))
+        assertTrue(Senhas.aceitaNoLogin("senha"))
+        // Vazia passa no teto (o login recusa depois, com o 401
+        // genérico, porque o hash não bate) — o teto só corta o longo.
+        assertTrue(Senhas.aceitaNoLogin(""))
+    }
+
+    @Test
+    fun `hash falso custa o mesmo e nao valida nada`() {
+        // hashFalso só existe para equalizar o tempo do login: roda o
+        // PBKDF2 com o mesmo custo do hash real e descarta o resultado.
+        Senhas.hashFalso("qualquer-senha")
+        assertFalse(Senhas.verificar("qualquer-senha", Senhas.hash("outra-senha-123")))
+    }
+
+    // ------------------------- Auth — usuários -------------------------
+
+    @Test
+    fun `criar usuario normaliza email e rejeita duplicata`() {
+        val id = repoAuth.criarUsuarioEmail("  Ana@Exemplo.COM ", Senhas.hash("senha-boa-123"))!!
+        val usuario = repoAuth.buscarUsuarioPorEmail("ana@exemplo.com")!!
+        assertEquals(id, usuario.id)
+        assertEquals("ana@exemplo.com", usuario.email)
+        assertEquals("email", usuario.provider)
+        assertFalse(usuario.emailVerificado)
+        assertNotNull(usuario.senhaHash)
+        assertNull(usuario.providerId)
+        // Sem nome no registro, o perfil usa o prefixo do e-mail.
+        assertEquals("ana", usuario.nome)
+        assertEquals(usuario, repoAuth.buscarUsuarioPorId(id))
+        // E-mail já cadastrado (qualquer caixa) não cria outro.
+        assertNull(repoAuth.criarUsuarioEmail("ANA@exemplo.com", Senhas.hash("outra-senha-123")))
+        assertNull(repoAuth.buscarUsuarioPorEmail("inexistente@exemplo.com"))
+        assertNull(repoAuth.buscarUsuarioPorId(9999))
+    }
+
+    @Test
+    fun `marcar email verificado e trocar senha revoga sessoes`() {
+        val id = repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-antiga-1"))!!
+        val token = repoAuth.criarSessao(id)
+        assertNotNull(repoAuth.buscarSessao(token))
+        repoAuth.atualizarSenhaERevogarSessoes(id, Senhas.hash("senha-nova-123"))
+        // A sessão antiga morreu com a troca.
+        assertNull(repoAuth.buscarSessao(token))
+        val usuario = repoAuth.buscarUsuarioPorId(id)!!
+        assertTrue(Senhas.verificar("senha-nova-123", usuario.senhaHash!!))
+        assertFalse(Senhas.verificar("senha-antiga-1", usuario.senhaHash!!))
+        repoAuth.marcarEmailVerificado(id)
+        assertTrue(repoAuth.buscarUsuarioPorId(id)!!.emailVerificado)
+    }
+
+    // ------------------------- Auth — códigos -------------------------
+
+    @Test
+    fun `codigo de 6 digitos valida uma vez e depois some`() {
+        val email = "ana@exemplo.com"
+        val codigo = repoAuth.salvarCodigo(email)
+        assertEquals(6, codigo.length)
+        assertTrue(codigo.all { it.isDigit() })
+        assertTrue(repoAuth.validarCodigo(email, codigo))
+        // Código consumido: não vale de novo.
+        repoAuth.consumirCodigo(email)
+        assertFalse(repoAuth.validarCodigo(email, codigo))
+        assertNull(repoAuth.buscarCodigo(email))
+    }
+
+    @Test
+    fun `codigo errado 5 vezes bloqueia ate o correto`() {
+        val email = "ana@exemplo.com"
+        val codigo = repoAuth.salvarCodigo(email)
+        repeat(5) { assertFalse(repoAuth.validarCodigo(email, "000000")) }
+        // Cinco tentativas gastas: nem o código certo passa mais.
+        assertFalse(repoAuth.validarCodigo(email, codigo))
+        assertEquals(5, repoAuth.buscarCodigo(email)!!.tentativas)
+    }
+
+    @Test
+    fun `codigo expirado nao valida e reenvio respeita 60 segundos`() {
+        val email = "ana@exemplo.com"
+        val codigo = repoAuth.salvarCodigo(email)
+        // Recém-criado: ainda não pode reenviar.
+        assertFalse(repoAuth.podeReenviarCodigo(repoAuth.buscarCodigo(email)))
+        assertTrue(repoAuth.podeReenviarCodigo(null))
+        // Envelhece o código no banco: 61 s depois, pode reenviar.
+        banco.conexao.prepareStatement(
+            "UPDATE codigos_verificacao SET created_at = ? WHERE email = ?"
+        ).use { stmt ->
+            stmt.setLong(1, System.currentTimeMillis() - 61_000)
+            stmt.setString(2, email)
+            stmt.executeUpdate()
+        }
+        assertTrue(repoAuth.podeReenviarCodigo(repoAuth.buscarCodigo(email)))
+        // E expira aos 10 min: nem o código certo passa.
+        banco.conexao.prepareStatement(
+            "UPDATE codigos_verificacao SET created_at = ?, expira_em = ? WHERE email = ?"
+        ).use { stmt ->
+            stmt.setLong(1, System.currentTimeMillis() - 11 * 60_000)
+            stmt.setLong(2, System.currentTimeMillis() - 60_000)
+            stmt.setString(3, email)
+            stmt.executeUpdate()
+        }
+        assertFalse(repoAuth.validarCodigo(email, codigo))
+    }
+
+    // ------------------------- Auth — sessões e tokens -------------------------
+
+    @Test
+    fun `token de sessao unico busca revoga e expira em 30 dias`() {
+        val id = repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val token1 = repoAuth.criarSessao(id)
+        val token2 = repoAuth.criarSessao(id)
+        assertTrue(token1.length == 43)
+        assertTrue(token1 != token2)
+        assertEquals(id, repoAuth.buscarSessao(token1)!!.usuarioId)
+        assertEquals(id, repoAuth.buscarSessao(token2)!!.usuarioId)
+        // Token desconhecido ou vazio não abre sessão.
+        assertNull(repoAuth.buscarSessao("token-inexistente"))
+        assertNull(repoAuth.buscarSessao(""))
+        // Revogar mata só aquela sessão.
+        repoAuth.revogarSessao(token1)
+        assertNull(repoAuth.buscarSessao(token1))
+        assertNotNull(repoAuth.buscarSessao(token2))
+        // Sessão expirada não vale e o expurgo a remove.
+        banco.conexao.prepareStatement(
+            "UPDATE sessoes SET expira_em = ? WHERE token_hash = ?"
+        ).use { stmt ->
+            stmt.setLong(1, System.currentTimeMillis() - 1_000)
+            stmt.setString(2, Tokens.hash(token2))
+            stmt.executeUpdate()
+        }
+        assertNull(repoAuth.buscarSessao(token2))
+        assertEquals(1, repoAuth.expurgarExpirados())
+        assertNull(repoAuth.buscarSessao(token2))
+    }
+
+    @Test
+    fun `hash do token e deterministico e nunca guarda o token em claro`() {
+        val token = Tokens.gerar()
+        assertEquals(Tokens.hash(token), Tokens.hash(token))
+        assertTrue(Tokens.hash(token).length == 64)
+        assertTrue(Tokens.hash(token).all { it in '0'..'9' || it in 'a'..'f' })
+        assertTrue(Tokens.gerar() != Tokens.gerar())
+    }
+
+    @Test
+    fun `registro com nome grava o nome e sem nome usa o prefixo do email`() {
+        val idComNome = repoAuth.criarUsuarioEmail(
+            "ana@exemplo.com", Senhas.hash("senha-boa-123"), "Ana Silva"
+        )!!
+        assertEquals("Ana Silva", repoAuth.buscarUsuarioPorId(idComNome)!!.nome)
+        val idSemNome = repoAuth.criarUsuarioEmail(
+            "bruno@exemplo.com", Senhas.hash("senha-boa-123")
+        )!!
+        assertEquals("bruno", repoAuth.buscarUsuarioPorId(idSemNome)!!.nome)
+        // Nome em branco também cai no prefixo.
+        val idBranco = repoAuth.criarUsuarioEmail(
+            "carla@exemplo.com", Senhas.hash("senha-boa-123"), "   "
+        )!!
+        assertEquals("carla", repoAuth.buscarUsuarioPorId(idBranco)!!.nome)
+    }
+
+    // ------------------------- Auth — Google / OAuth -------------------------
+
+    @Test
+    fun `userinfo mockado do google traz o display name`() {
+        val info = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"sub":"123","email":"g@exemplo.com","email_verified":true,"name":"Fulana de Tal"}"""
+        ) as kotlinx.serialization.json.JsonObject
+        val usuario = GoogleOAuth.usuarioDeUserinfo(info)
+        assertEquals("123", usuario.sub)
+        assertEquals("g@exemplo.com", usuario.email)
+        assertTrue(usuario.emailVerificado)
+        assertEquals("Fulana de Tal", usuario.nome)
+        // Sem `name`, o nome fica null (o repositório usa o prefixo).
+        val semNome = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"sub":"124","email":"h@exemplo.com","email_verified":true}"""
+        ) as kotlinx.serialization.json.JsonObject
+        assertNull(GoogleOAuth.usuarioDeUserinfo(semNome).nome)
+        // Sem sub ou sem e-mail, o userinfo é inválido.
+        assertThrows<RuntimeException> {
+            GoogleOAuth.usuarioDeUserinfo(
+                kotlinx.serialization.json.Json.parseToJsonElement(
+                    """{"email":"x@exemplo.com","email_verified":true}"""
+                ) as kotlinx.serialization.json.JsonObject
+            )
+        }
+        assertThrows<RuntimeException> {
+            GoogleOAuth.usuarioDeUserinfo(
+                kotlinx.serialization.json.Json.parseToJsonElement(
+                    """{"sub":"125","email_verified":true}"""
+                ) as kotlinx.serialization.json.JsonObject
+            )
+        }
+    }
+
+    @Test
+    fun `oauth grava o nome do userinfo e atualiza no login seguinte`() {
+        val info = GoogleOAuth.usuarioDeUserinfo(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"sub":"sub-123","email":"g@exemplo.com","email_verified":true,"name":"Fulana de Tal"}"""
+            ) as kotlinx.serialization.json.JsonObject
+        )
+        val resultado = repoAuth.criarOuBuscarUsuarioOAuth(
+            "google", info.sub, info.email, info.emailVerificado, info.nome
+        )
+        assertTrue(resultado is RepositorioAuth.ResultadoOAuth.Ok)
+        val id = (resultado as RepositorioAuth.ResultadoOAuth.Ok).usuarioId
+        assertEquals("Fulana de Tal", repoAuth.buscarUsuarioPorId(id)!!.nome)
+        // O Google mudou o display name: o próximo login atualiza o perfil.
+        val deNovo = repoAuth.criarOuBuscarUsuarioOAuth(
+            "google", "sub-123", "g@exemplo.com", true, "Fulana Souza"
+        )
+        assertEquals(id, (deNovo as RepositorioAuth.ResultadoOAuth.Ok).usuarioId)
+        assertEquals("Fulana Souza", repoAuth.buscarUsuarioPorId(id)!!.nome)
+        // Sem nome no userinfo, o nome existente é preservado (não apaga).
+        repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-123", "g@exemplo.com", true, null)
+        assertEquals("Fulana Souza", repoAuth.buscarUsuarioPorId(id)!!.nome)
+    }
+
+    @Test
+    fun `oauth cria usuario google verificado e reencontra pelo mesmo sub`() {
+        val resultado = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-123", "g@exemplo.com", true)
+        assertTrue(resultado is RepositorioAuth.ResultadoOAuth.Ok)
+        val id = (resultado as RepositorioAuth.ResultadoOAuth.Ok).usuarioId
+        val usuario = repoAuth.buscarUsuarioPorId(id)!!
+        assertEquals("google", usuario.provider)
+        assertEquals("sub-123", usuario.providerId)
+        assertTrue(usuario.emailVerificado)
+        assertNull(usuario.senhaHash)
+        // Segundo login com o mesmo sub reencontra a mesma conta.
+        val deNovo = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-123", "g@exemplo.com", true)
+        assertEquals(id, (deNovo as RepositorioAuth.ResultadoOAuth.Ok).usuarioId)
+    }
+
+    @Test
+    fun `oauth recusa email nao verificado pelo google sem criar conta`() {
+        val resultado = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-9", "novo@exemplo.com", false)
+        assertTrue(resultado is RepositorioAuth.ResultadoOAuth.EmailNaoVerificado)
+        assertNull(repoAuth.buscarUsuarioPorEmail("novo@exemplo.com"))
+    }
+
+    @Test
+    fun `oauth recusa email de outro provedor e mesmo provedor com outro sub`() {
+        repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-boa-123"))
+        val outroProvider = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-1", "ana@exemplo.com", true)
+        assertTrue(outroProvider is RepositorioAuth.ResultadoOAuth.EmailDeOutroProvedor)
+        assertEquals("email", (outroProvider as RepositorioAuth.ResultadoOAuth.EmailDeOutroProvedor).providerExistente)
+        assertNull(repoAuth.buscarUsuarioPorEmail("ana@exemplo.com")!!.providerId)
+        // Conta Google existente, outro sub: conflito, sem vincular.
+        repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-2", "g@exemplo.com", true)
+        val outroSub = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-3", "g@exemplo.com", true)
+        assertTrue(outroSub is RepositorioAuth.ResultadoOAuth.EmailDeOutroProvedor)
+        assertEquals("sub-2", repoAuth.buscarUsuarioPorEmail("g@exemplo.com")!!.providerId)
+    }
+
+    // ------------------------- Auth — isolamento por usuário -------------------------
+
+    @Test
+    fun `usuario B nao ve nem mexe nos quadros de A`() {
+        val idA = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val idB = repoAuth.criarUsuarioEmail("b@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val quadroA = repo.criarQuadroPara(idA, "Quadro de A", "branco", "#0079bf")
+        val cartaoA = repo.criarCartao(quadroA.colunas[0].id, "Tarefa de A", "", "media", null)!!
+        val subA = repo.criarSubtarefa(cartaoA.id, "Passo de A")!!
+        val comA = repo.criarComentario(cartaoA.id, "Obs de A")!!
+        val anexoA = repo.criarAnexo(cartaoA.id, "a.txt", "text/plain", byteArrayOf(1))!!
+        // Listas: B não vê nada de A.
+        assertEquals(listOf(quadroA.id), repo.listarQuadrosPara(idA).map { it.id })
+        assertTrue(repo.listarQuadrosPara(idB).isEmpty())
+        assertTrue(repo.listarArquivadosPara(idB).isEmpty())
+        // Busca e posse: B recebe null/false (sem revelar que existe).
+        assertNull(repo.buscarQuadroPara(quadroA.id, idB))
+        assertNotNull(repo.buscarQuadroPara(quadroA.id, idA))
+        assertTrue(repo.quadroPertenceA(quadroA.id, idA))
+        assertFalse(repo.quadroPertenceA(quadroA.id, idB))
+        assertFalse(repo.quadroPertenceA(9999, idA))
+        // Duplicar: B não duplica o quadro de A; A duplica o seu.
+        assertNull(repo.duplicarQuadroPara(quadroA.id, idB))
+        val copiaA = repo.duplicarQuadroPara(quadroA.id, idA)!!
+        assertEquals("Quadro de A (cópia)", copiaA.nome)
+        assertEquals(listOf(copiaA.id), repo.listarQuadrosPara(idA).map { it.id }.filter { it != quadroA.id })
+        // Resolvers de dono: todos apontam para o quadro de A.
+        assertEquals(quadroA.id, repo.quadroIdDaColuna(quadroA.colunas[0].id))
+        assertEquals(quadroA.id, repo.quadroIdDoCartao(cartaoA.id))
+        assertEquals(quadroA.id, repo.quadroIdDaSubtarefa(subA.id))
+        assertEquals(quadroA.id, repo.quadroIdDoComentario(comA.id))
+        assertEquals(quadroA.id, repo.quadroIdDoAnexo(anexoA.id))
+        assertNull(repo.quadroIdDaColuna(9999))
+        assertNull(repo.quadroIdDoCartao(9999))
+        assertNull(repo.quadroIdDaSubtarefa(9999))
+        assertNull(repo.quadroIdDoComentario(9999))
+        assertNull(repo.quadroIdDoAnexo(9999))
+    }
+
+    @Test
+    fun `adocao de orfaos so pega quadros sem dono e so uma vez`() {
+        val orfao = repo.criarQuadro("Órfão", "branco", "#0079bf")
+        val idA = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val idB = repoAuth.criarUsuarioEmail("b@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        // A primeira conta que loga adota o órfão; B não adota mais nada.
+        assertEquals(1, repoAuth.adotarOrfaos(idA))
+        assertEquals(0, repoAuth.adotarOrfaos(idA))
+        assertEquals(0, repoAuth.adotarOrfaos(idB))
+        assertTrue(repo.quadroPertenceA(orfao.id, idA))
+        assertFalse(repo.quadroPertenceA(orfao.id, idB))
+        // Quadros com dono não são adotados por ninguém.
+        val deA = repo.criarQuadroPara(idA, "De A", "branco", "#0079bf")
+        assertEquals(0, repoAuth.adotarOrfaos(idB))
+        assertTrue(repo.quadroPertenceA(deA.id, idA))
+    }
+
+    // ------------------------- Auth — utilidades -------------------------
+
+    @Test
+    fun `sintaxe de email aceita validos e rejeita invalidos`() {
+        assertTrue(EmailUtil.sintaxeValida("ana@exemplo.com"))
+        assertTrue(EmailUtil.sintaxeValida("a.b+tag@sub.exemplo.com.br"))
+        assertFalse(EmailUtil.sintaxeValida("sem-arroba"))
+        assertFalse(EmailUtil.sintaxeValida("a@b"))
+        assertFalse(EmailUtil.sintaxeValida("a@.com"))
+        assertFalse(EmailUtil.sintaxeValida("a b@c.com"))
+        assertFalse(EmailUtil.sintaxeValida(""))
+        assertFalse(EmailUtil.sintaxeValida("a@exemplo."))
+    }
+
+    @Test
+    fun `tokenDeAuthorization aceita bearer em qualquer caixa com trim`() {
+        assertEquals("abc123", tokenDeAuthorization("Bearer abc123"))
+        assertEquals("abc123", tokenDeAuthorization("bearer abc123"))
+        assertEquals("abc123", tokenDeAuthorization("BeArEr abc123"))
+        assertEquals("abc123", tokenDeAuthorization("Bearer    abc123   "))
+        assertNull(tokenDeAuthorization(null))
+        assertNull(tokenDeAuthorization(""))
+        assertNull(tokenDeAuthorization("Bearer"))
+        assertNull(tokenDeAuthorization("Bearer "))
+        assertNull(tokenDeAuthorization("Basic abc123"))
+    }
+
+    @Test
+    fun `rate limit bloqueia apos o teto e libera apos a janela`() {
+        kotlinx.coroutines.runBlocking {
+            val chave = "teste-rate-${System.nanoTime()}"
+            assertTrue(RateLimit.tentar(chave, 2, 60_000))
+            assertTrue(RateLimit.tentar(chave, 2, 60_000))
+            assertFalse(RateLimit.tentar(chave, 2, 60_000))
+            // Janela curta: expira e libera de novo.
+            val chaveCurta = "teste-rate-curto-${System.nanoTime()}"
+            assertTrue(RateLimit.tentar(chaveCurta, 1, 1))
+            Thread.sleep(5)
+            assertTrue(RateLimit.tentar(chaveCurta, 1, 1))
+        }
+    }
 }
+

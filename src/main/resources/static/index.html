@@ -15,6 +15,13 @@
 </script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* Sem isto, o `hidden` não esconde nada: regras de autor como
+     `.vazio { display: flex }` vencem a regra `[hidden]{display:none}`
+     do navegador (folha do user-agent) — os estados vazios, a barra do
+     quadro e o alternador ficavam sempre visíveis, mesmo com `hidden`
+     (o bug dos prints: "Nenhum resultado" e "Nenhum quadro ainda"
+     aparecendo junto com o quadro carregado). */
+  [hidden] { display: none !important; }
   html, body { height: 100%; }
   :root {
     /* Tokens do design escuro (especificação). */
@@ -35,7 +42,7 @@
     --sombra-painel: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --radius-sm: 12px;
     --radius-md: 20px;
-    --radius-lg: 28px;
+    --radius-lg: 20px;
     --blur-glass: 20px;
     --sidebar-largura: 208px;
     /* Textura laranja quente (mármore/seda) — foto do Unsplash por FlyD. */
@@ -86,7 +93,13 @@
     outline-offset: 2px;
   }
 
-  .app { display: flex; height: 100vh; }
+  .app { display: flex; height: 100vh; height: 100dvh; }
+
+  /* Em tela cheia o container preenche o elemento em fullscreen; no
+     celular o 100dvh segue a altura visível (a barra do navegador some
+     e volta) em vez do 100vh fixo, que deixava conteúdo cortado. */
+  :fullscreen .app { height: 100dvh; }
+  :fullscreen .sidebar { height: 100dvh; }
 
   /* ---------- Sidebar ---------- */
   .sidebar {
@@ -96,7 +109,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 20px 12px 16px;
+    padding: 24px 14px 20px;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass));
     backdrop-filter: blur(var(--blur-glass));
@@ -105,29 +118,30 @@
     color: var(--color-text-primary);
     z-index: 40;
   }
-  .marca { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; letter-spacing: .3px; padding: 4px 10px 14px; white-space: nowrap; }
-  .marca .logo { display: flex; gap: 2px; align-items: flex-end; height: 18px; }
-  .marca .logo i { display: block; width: 5px; background: var(--color-text-primary); border-radius: 2px; }
-  .marca .logo i:nth-child(1) { height: 10px; }
-  .marca .logo i:nth-child(2) { height: 18px; }
-  .marca .logo i:nth-child(3) { height: 13px; }
+  .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: .3px; padding: 2px 10px 18px; white-space: nowrap; }
+  .logo { display: flex; gap: 2px; align-items: flex-end; height: 20px; }
+  .logo i { display: block; width: 5px; background: var(--color-text-primary); border-radius: 2px; }
+  .logo i:nth-child(1) { height: 9px; }
+  .logo i:nth-child(2) { height: 14px; }
+  .logo i:nth-child(3) { height: 19px; }
+  .logo i:nth-child(4) { height: 15px; }
   .nav { display: flex; flex-direction: column; gap: 4px; }
   .nav-item {
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center; gap: 12px;
     width: 100%; text-align: left;
     background: transparent; border: none; border-radius: var(--radius-sm);
-    padding: 10px 12px; font-size: 14px; font-weight: 600;
+    padding: 12px 14px; font-size: 15px; font-weight: 600;
     color: var(--color-text-secondary);
   }
   .nav-item:hover { background: var(--hover); color: var(--color-text-primary); }
   .nav-item.ativo { background: var(--color-surface-glass); color: var(--color-text-primary); }
-  .nav-item .icone { font-size: 16px; width: 20px; text-align: center; }
-  .btn-novo-quadro-lateral {
-    margin-top: 4px; width: 100%; text-align: left;
-    background: transparent; border: 1px dashed var(--borda-vidro); border-radius: var(--radius-sm);
-    padding: 9px 12px; font-size: 13px; font-weight: 600; color: var(--color-text-secondary);
+  .nav-item .icone {
+    width: 28px; height: 28px; flex-shrink: 0; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
   }
-  .btn-novo-quadro-lateral:hover { background: var(--hover); color: var(--color-text-primary); }
+  .nav-item .icone svg { width: 18px; height: 18px; }
+  .nav-item.ativo .icone { background: rgba(255, 255, 255, 0.22); }
+  html[data-theme="claro"] .nav-item.ativo .icone { background: rgba(58, 42, 30, 0.18); }
   .sidebar-rodape { margin-top: auto; display: flex; flex-direction: column; gap: 12px; padding: 0 4px; }
   .tema-toggle {
     display: flex; align-items: center; gap: 4px; align-self: flex-start;
@@ -136,25 +150,36 @@
   }
   .tema-toggle button {
     background: transparent; border: none; border-radius: 999px;
-    width: 32px; height: 28px; font-size: 15px; line-height: 1;
+    width: 34px; height: 30px; font-size: 15px; line-height: 1;
     color: var(--color-text-secondary);
   }
   .tema-toggle button.ativo { background: var(--color-surface-dark); color: var(--color-text-primary); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
-  .perfil { display: flex; align-items: center; gap: 10px; padding: 2px 6px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .perfil {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 4px 6px; font-size: 14px; font-weight: 600; white-space: nowrap;
+    background: transparent; border: none; border-radius: var(--radius-sm);
+    color: var(--color-text-primary); text-align: left;
+  }
+  .perfil:hover { background: var(--hover); }
   .perfil .avatar {
     width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%;
-    background: var(--color-surface-glass); border: 1px solid var(--borda-vidro);
+    background: var(--color-surface-card); color: var(--texto-escuro);
     display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
   }
-  .perfil span { overflow: hidden; text-overflow: ellipsis; }
+  .perfil .nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .perfil .chevron { color: var(--color-text-secondary); font-size: 13px; flex-shrink: 0; }
 
   /* ---------- Coluna principal ---------- */
-  .principal { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  /* min-height: 0 + overflow: hidden: a página não rola — só o quadro
+     rola internamente. Sem isto, qualquer conteúdo extra (ex.: um
+     estado vazio visível por engano) esticava a página e o usuário
+     rolava para um mar de fundo vazio. */
+  .principal { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 
   /* ---------- Navbar (busca + sino + criar) ---------- */
   .navbar {
-    display: flex; align-items: center; gap: 12px;
-    padding: 14px 16px 0; flex-shrink: 0; z-index: 20;
+    display: flex; align-items: center; gap: 16px;
+    padding: 20px 24px 0; flex-shrink: 0; z-index: 20;
   }
   .btn-menu-lateral {
     display: none; flex-shrink: 0; width: 44px; height: 44px;
@@ -165,16 +190,17 @@
   }
   .busca {
     flex: 1; display: flex; align-items: center; gap: 10px;
-    height: 48px; padding: 0 16px; position: relative;
+    height: 52px; padding: 0 18px; position: relative;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); border-radius: 999px;
     box-shadow: var(--sombra-painel);
   }
-  .busca .icone-busca { color: var(--color-text-secondary); font-size: 16px; flex-shrink: 0; }
+  .busca .icone-busca { color: var(--color-text-secondary); flex-shrink: 0; display: flex; }
+  .busca .icone-busca svg { width: 18px; height: 18px; }
   .busca input {
     flex: 1; min-width: 0; background: transparent; border: none; outline: none;
-    font-size: 14px; color: var(--color-text-primary);
+    font-size: 15px; color: var(--color-text-primary);
   }
   .busca .limpar-busca {
     background: transparent; border: none; font-size: 18px; line-height: 1;
@@ -197,11 +223,11 @@
   .resultados-busca button:hover { background: var(--hover); }
   .resultados-busca .rotulo { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--color-text-secondary); padding: 6px 10px 2px; }
   .btn-circulo {
-    flex-shrink: 0; width: 48px; height: 48px; border-radius: 50%;
+    flex-shrink: 0; width: 52px; height: 52px; border-radius: 50%;
     border: 1px solid var(--borda-vidro); position: relative;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
-    color: var(--color-text-primary); font-size: 20px; line-height: 1;
+    color: var(--color-text-primary); font-size: 22px; line-height: 1;
     box-shadow: var(--sombra-painel);
   }
   .btn-circulo:hover { background-color: var(--hover-forte); }
@@ -221,44 +247,45 @@
 
   /* ---------- Barra do quadro ---------- */
   .barra-quadro {
-    display: flex; align-items: center; gap: 12px;
-    padding: 8px 10px 8px 18px; margin: 10px 16px 0; flex-shrink: 0;
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 12px 10px 20px; margin: 16px 24px 0; flex-shrink: 0;
     color: var(--color-text-primary);
     background-color: var(--color-surface-dark);
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid var(--borda-vidro); border-radius: 999px;
+    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
     box-shadow: var(--sombra-painel);
   }
   .barra-quadro .spacer { flex: 1; }
+  .divisor-vertical { width: 1px; height: 28px; background: var(--borda-vidro); flex-shrink: 0; }
   #area-nome-quadro { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .seletor-quadro {
     appearance: none; -webkit-appearance: none;
     background: transparent; border: none; outline: none;
-    font-size: 18px; font-weight: 700; color: var(--color-text-primary);
+    font-size: 20px; font-weight: 700; color: var(--color-text-primary);
     max-width: 300px; cursor: pointer; padding: 4px 2px;
   }
   .seletor-quadro:hover { background: var(--hover); border-radius: 6px; }
   .chevron { color: var(--color-text-secondary); font-size: 14px; pointer-events: none; }
   #area-nome-quadro input {
-    font-size: 18px; font-weight: 700; border: 2px solid var(--color-primary);
+    font-size: 20px; font-weight: 700; border: 2px solid var(--color-primary);
     border-radius: 6px; padding: 2px 6px; width: 280px; max-width: 60vw; outline: none;
     background: var(--painel); color: var(--color-text-primary);
   }
-  .cores { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+  .cores { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
   .cor-dot {
-    width: 22px; height: 22px; border-radius: 50%;
+    width: 26px; height: 26px; border-radius: 50%;
     border: 2px solid rgba(255, 255, 255, 0.35); cursor: pointer; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;
-    font-size: 14px; line-height: 1; color: var(--color-text-primary);
+    font-size: 15px; line-height: 1; color: var(--color-text-primary);
     background-color: var(--color-surface-glass);
   }
   .cor-dot.ativa { border-color: #fff; box-shadow: 0 0 0 2px var(--color-primary); }
   html[data-theme="claro"] .cor-dot { border-color: rgba(58, 42, 30, 0.35); }
   html[data-theme="claro"] .cor-dot.ativa { border-color: #3a2a1e; }
   .btn {
-    border: 1px solid var(--borda-vidro); border-radius: var(--radius-sm);
-    padding: 8px 12px; font-size: 14px; font-weight: 600;
+    border: 1px solid var(--borda-vidro); border-radius: 14px;
+    padding: 10px 16px; font-size: 14px; font-weight: 600;
     background: var(--color-surface-glass); color: var(--color-text-primary);
     white-space: nowrap;
   }
@@ -272,8 +299,8 @@
 
   /* ---------- Quadro (área das colunas) ---------- */
   .quadro {
-    flex: 1; display: flex; align-items: flex-start; gap: 16px;
-    padding: 12px 16px; overflow-x: auto; overflow-y: hidden;
+    flex: 1; display: flex; align-items: flex-start; gap: 24px;
+    padding: 16px 24px; overflow-x: auto; overflow-y: hidden;
     background: transparent; min-height: 0;
   }
   .coluna {
@@ -283,28 +310,29 @@
     border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
     box-shadow: var(--sombra-painel);
     color: var(--color-text-primary);
-    width: 280px; min-width: 280px; max-height: 100%;
+    width: 340px; min-width: 340px; max-height: 100%;
     display: flex; flex-direction: column;
   }
   .coluna-cabecalho {
-    display: flex; align-items: center; gap: 6px;
-    padding: 14px 14px 8px; background: transparent; color: var(--color-text-primary);
+    display: flex; align-items: center; gap: 8px;
+    padding: 16px 16px 10px; background: transparent; color: var(--color-text-primary);
   }
   .coluna-titulo {
-    font-size: 14px; font-weight: 700; flex: 1; overflow: hidden;
+    font-size: 16px; font-weight: 700; flex: 1; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
     padding: 2px 4px; border-radius: 4px;
   }
   .coluna-titulo:hover { background: var(--hover); }
   .coluna-titulo input {
-    font-size: 14px; font-weight: 700; width: 100%; border: 2px solid var(--color-primary);
+    font-size: 16px; font-weight: 700; width: 100%; border: 2px solid var(--color-primary);
     border-radius: 4px; padding: 2px 4px; outline: none;
     background: var(--painel); color: var(--color-text-primary);
   }
   .contador {
     background: var(--color-surface-glass); color: var(--color-text-primary);
-    font-size: 12px; font-weight: 600; min-width: 22px; height: 20px;
-    line-height: 20px; text-align: center; border-radius: 10px; padding: 0 6px;
+    font-size: 13px; font-weight: 700; width: 26px; height: 26px;
+    line-height: 26px; text-align: center; border-radius: 50%; padding: 0;
+    flex-shrink: 0;
   }
   .btn-menu {
     background: transparent; border: none; font-size: 16px; line-height: 1;
@@ -312,18 +340,19 @@
   }
   .btn-menu:hover { background: var(--hover); color: var(--color-text-primary); }
   .lista-cartoes {
-    padding: 2px 8px; overflow-y: auto; min-height: 8px;
-    display: flex; flex-direction: column; gap: 8px;
+    padding: 2px 10px; overflow-y: auto; min-height: 8px;
+    display: flex; flex-direction: column; gap: 10px;
   }
   .coluna-vazia {
-    color: var(--color-text-secondary); font-size: 13px; text-align: center;
-    padding: 12px 8px; border: 2px dashed var(--borda-vidro); border-radius: var(--radius-sm);
+    color: var(--color-text-secondary); font-size: 14px; text-align: center;
+    padding: 24px 12px; border: 2px dashed var(--borda-vidro); border-radius: var(--radius-sm);
+    min-height: 84px; display: flex; align-items: center; justify-content: center;
   }
 
   /* ---------- Cartão ---------- */
   .cartao {
     background: var(--color-surface-card); color: var(--texto-escuro);
-    border-radius: var(--radius-sm); padding: 10px 12px;
+    border-radius: 16px; padding: 12px 14px;
     box-shadow: 0 2px 8px rgba(35, 20, 12, 0.18); cursor: grab; word-break: break-word;
   }
   .cartao:hover { box-shadow: 0 4px 14px rgba(35, 20, 12, 0.28); }
@@ -332,14 +361,20 @@
   .cartao.arrastando { opacity: .45; transform: rotate(2deg); }
   .etiqueta {
     display: inline-block; font-size: 11px; font-weight: 700; line-height: 1;
-    padding: 4px 8px; border-radius: 10px; color: #fff; margin-bottom: 6px;
+    padding: 5px 10px; border-radius: 8px; color: #fff; margin-bottom: 8px;
   }
   .etiqueta.alta { background: #eb5a46; }
-  .etiqueta.media { background: var(--color-primary); }
+  .etiqueta.media { background: var(--color-primary); color: #2d1e16; }
   .etiqueta.baixa { background: #61bd4f; }
-  .cartao-titulo { font-size: 14px; line-height: 1.35; }
-  .cartao-meta { display: flex; gap: 10px; margin-top: 8px; font-size: 12px; color: rgba(45, 30, 22, 0.65); align-items: center; }
+  .cartao-titulo { font-size: 15px; line-height: 1.35; font-weight: 600; }
+  .cartao-meta { display: flex; gap: 10px; margin-top: 10px; font-size: 12px; color: rgba(45, 30, 22, 0.65); align-items: center; }
   html[data-theme="claro"] .cartao-meta { color: rgba(58, 42, 30, 0.65); }
+  .cartao-meta .spacer { flex: 1; }
+  .cartao-menu {
+    background: transparent; border: none; font-size: 16px; line-height: 1;
+    color: rgba(45, 30, 22, 0.55); border-radius: 6px; padding: 2px 6px; flex-shrink: 0;
+  }
+  .cartao-menu:hover { background: rgba(45, 30, 22, 0.10); color: var(--texto-escuro); }
   .prazo { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px; background: rgba(45, 30, 22, 0.08); }
   .prazo.atrasado { background: #fdecea; color: #bf2600; font-weight: 700; }
   .prazo.vencendo { background: rgba(245, 158, 11, 0.20); color: #d97706; font-weight: 700; }
@@ -351,11 +386,11 @@
   }
 
   /* ---------- Rodapé da coluna / adicionar lista ---------- */
-  .rodape-coluna { padding: 8px; }
+  .rodape-coluna { padding: 10px; }
   .btn-adicionar-cartao {
     width: 100%; text-align: left; background: var(--color-surface-glass);
-    border: none; border-radius: var(--radius-sm); padding: 8px 10px;
-    font-size: 14px; color: var(--color-text-primary);
+    border: none; border-radius: 14px; padding: 12px;
+    font-size: 14px; font-weight: 600; color: var(--color-text-primary);
   }
   .btn-adicionar-cartao:hover { background: var(--hover-forte); }
   .compositor { padding: 0 2px 2px; }
@@ -376,15 +411,16 @@
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     color: var(--color-text-primary); border: 1px solid var(--borda-vidro);
-    border-radius: var(--radius-lg); min-width: 280px; padding: 12px;
-    font-size: 14px; font-weight: 600; text-align: left; box-shadow: var(--sombra-painel);
+    border-radius: 16px; min-width: 200px; padding: 16px;
+    font-size: 15px; font-weight: 600; text-align: left; box-shadow: var(--sombra-painel);
+    flex-shrink: 0;
   }
   .btn-adicionar-lista:hover { background-color: var(--hover-forte); }
   .nova-lista {
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
-    width: 280px; min-width: 280px; padding: 10px; box-shadow: var(--sombra-painel);
+    width: 340px; min-width: 340px; padding: 10px; box-shadow: var(--sombra-painel);
   }
   .nova-lista input {
     width: 100%; border: 2px solid var(--color-primary); border-radius: 6px;
@@ -394,7 +430,7 @@
 
   /* ---------- Visualização em lista ---------- */
   .lista-visao {
-    flex: 1; overflow-y: auto; padding: 12px 16px; min-height: 0;
+    flex: 1; overflow-y: auto; padding: 16px 24px; min-height: 0;
     display: flex; flex-direction: column; gap: 16px;
   }
   .lista-grupo {
@@ -444,7 +480,7 @@
 
   /* ---------- Alternador de visualização ---------- */
   .alternador-visao {
-    position: fixed; right: 16px; bottom: 16px; z-index: 70;
+    position: fixed; right: 24px; bottom: 24px; z-index: 70;
     display: flex; gap: 4px; padding: 4px;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
@@ -452,12 +488,13 @@
     box-shadow: var(--sombra-painel);
   }
   .alternador-visao button {
-    width: 40px; height: 36px; border: none; border-radius: 999px;
+    width: 44px; height: 40px; border: none; border-radius: 12px;
     background: transparent; color: var(--color-text-secondary); font-size: 16px; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
   }
   .alternador-visao button:hover { background: var(--hover); color: var(--color-text-primary); }
   .alternador-visao button.ativo { background: var(--color-surface-card); color: var(--texto-escuro); }
-  .alternador-visao button svg { width: 18px; height: 18px; vertical-align: -3px; }
+  .alternador-visao button svg { width: 20px; height: 20px; }
 
   /* ---------- Menu suspenso / notificações ---------- */
   .menu {
@@ -496,7 +533,7 @@
     background: var(--painel);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); border-radius: var(--radius-md);
-    width: 560px; max-width: 100%; max-height: calc(100vh - 96px);
+    width: 560px; max-width: 100%; max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px);
     overflow-y: auto; padding: 20px;
     box-shadow: 0 12px 40px rgba(35, 20, 12, 0.40); color: var(--color-text-primary);
   }
@@ -575,14 +612,14 @@
 
   /* ---------- Toasts ---------- */
   .toasts {
-    position: fixed; left: calc(var(--sidebar-largura) + 16px); bottom: 16px;
+    position: fixed; left: calc(var(--sidebar-largura) + 24px); bottom: 24px;
     display: flex; flex-direction: column; gap: 8px; z-index: 80; max-width: min(420px, calc(100vw - 32px));
   }
   .toast {
     background: var(--painel);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); color: var(--color-text-primary);
-    border-radius: var(--radius-sm); padding: 12px 14px; font-size: 14px;
+    border-radius: 16px; padding: 12px 16px; font-size: 14px;
     box-shadow: 0 4px 16px rgba(35, 20, 12, 0.40);
     display: flex; align-items: center; gap: 10px;
   }
@@ -599,6 +636,51 @@
   }
   .toast .fechar:hover { background: var(--hover); color: var(--color-text-primary); }
 
+  /* ---------- Tela de login ---------- */
+  .tela-login {
+    position: fixed; inset: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px; overflow-y: auto;
+  }
+  .login-cartao {
+    width: min(400px, 100%);
+    background: var(--color-surface-dark);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
+    box-shadow: var(--sombra-painel); padding: 28px 24px;
+  }
+  .login-marca { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  .login-sub { color: var(--color-text-secondary); font-size: 14px; margin-bottom: 20px; }
+  .login-cartao h2 { font-size: 18px; margin-bottom: 4px; }
+  .login-cartao label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+  .login-cartao input[type="email"], .login-cartao input[type="password"], .login-cartao input[type="text"] {
+    width: 100%; padding: 11px 12px; border-radius: var(--radius-sm);
+    border: 1px solid var(--campo-borda); background: var(--campo-bg);
+    color: var(--color-text-primary); font-size: 16px; outline: none;
+  }
+  .login-cartao input:focus { border-color: var(--color-primary); }
+  .btn-google {
+    width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 11px; border-radius: var(--radius-sm); border: 1px solid var(--campo-borda);
+    background: var(--color-surface-glass); color: var(--color-text-primary);
+    font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  .btn-google:hover:not(:disabled) { background: var(--hover-forte); }
+  .btn-google:disabled { opacity: 0.5; cursor: not-allowed; }
+  .login-divisor { display: flex; align-items: center; gap: 10px; color: var(--color-text-secondary); font-size: 12px; margin: 18px 0; }
+  .login-divisor::before, .login-divisor::after { content: ""; flex: 1; height: 1px; background: var(--borda-vidro); }
+  .login-links { display: flex; justify-content: space-between; margin-top: 16px; }
+  .login-links button { background: none; border: none; color: var(--color-primary); font-size: 14px; font-weight: 600; cursor: pointer; padding: 4px 0; }
+  .login-links button:hover { text-decoration: underline; }
+  .login-erro {
+    display: none; background: rgba(235, 90, 70, 0.18); border: 1px solid rgba(235, 90, 70, 0.5);
+    color: #ffb4a8; border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; margin-top: 12px;
+  }
+  .login-erro.visivel { display: block; }
+  .login-aviso { font-size: 12px; color: var(--color-text-secondary); margin-top: 8px; line-height: 1.5; }
+  .login-voltar { background: none; border: none; color: var(--color-text-secondary); font-size: 13px; cursor: pointer; padding: 0; margin-top: 14px; }
+  .login-voltar:hover { color: var(--color-text-primary); }
+
   @media (max-width: 1024px) {
     .sidebar {
       position: fixed; left: 0; top: 0; bottom: 0;
@@ -608,40 +690,141 @@
     .btn-menu-lateral { display: block; }
     .toasts { left: 16px; }
   }
+  /* Tablet e notebook pequeno: colunas um pouco mais estreitas. */
+  @media (min-width: 481px) and (max-width: 1024px) {
+    .coluna { flex: 0 0 300px; min-width: 300px; }
+    .nova-lista { width: 300px; min-width: 300px; }
+  }
+  /* Paisagem (celular/tablet deitado, e notebook em tela cheia):
+     a altura manda — apertar os respiros para sobrar quadro. */
+  @media (max-width: 1024px) and (orientation: landscape) {
+    .navbar { padding: 8px 12px 0; gap: 8px; }
+    .barra-quadro { margin: 6px 12px 0; padding: 6px 8px 6px 12px; }
+    .quadro { padding: 8px 12px; gap: 12px; }
+    .coluna-cabecalho { padding: 10px 12px 6px; }
+    .modal-fundo { padding: 12px 8px 8px; }
+  }
   @media (max-width: 768px) {
-    .navbar { padding: 10px 10px 0; gap: 8px; }
-    .barra-quadro { margin: 8px 10px 0; padding: 8px 8px 8px 12px; gap: 8px; flex-wrap: wrap; border-radius: var(--radius-md); }
+    .navbar { padding: 10px 12px 0; gap: 8px; }
+    /* A barra do quadro NÃO quebra em duas linhas no celular: fica
+       numa linha só e rola por dentro quando não cabe (era o
+       `flex-wrap: wrap` que quebrava o header nos prints). */
+    .barra-quadro { margin: 8px 12px 0; padding: 8px 8px 8px 12px; gap: 8px; flex-wrap: nowrap; overflow-x: auto; border-radius: var(--radius-md); scrollbar-width: none; }
+    .barra-quadro::-webkit-scrollbar { display: none; }
     .seletor-quadro { max-width: 44vw; }
-    .quadro { display: flex; overflow-x: auto; gap: 12px; padding: 10px; }
+    .quadro { display: flex; overflow-x: auto; gap: 12px; padding: 10px 12px; }
     .coluna { flex: 0 0 280px; }
     .modelo-opcoes { grid-template-columns: 1fr; }
     .lista-linha .prazo { display: none; }
     .btn .rotulo-compartilhar { display: none; }
-    .alternador-visao { right: 10px; bottom: 10px; }
+    .alternador-visao { right: 12px; bottom: 12px; }
+    .modal-fundo { padding: 12px 8px 8px; }
+    .modal { max-height: calc(100dvh - 24px); }
+    .vazio, .busca-vazia { margin-left: 12px; margin-right: 12px; padding: 28px 18px; }
+  }
+  /* Celular em retrato: coluna um pouco mais estreita para deixar
+     a próxima espiando na borda (sinal de rolagem horizontal). */
+  @media (max-width: 480px) {
+    .coluna { flex: 0 0 272px; min-width: 272px; }
+    .nova-lista { width: 272px; min-width: 272px; }
+    .busca input { font-size: 16px; } /* sem zoom ao focar no iOS */
+    .btn-circulo { width: 44px; height: 44px; }
   }
 </style>
 </head>
 <body>
+<!-- Tela de login: aparece quando não há sessão; o app (.app) fica
+     escondido até entrar. Mesmo desenho do app (vidro escuro + laranja). -->
+<div class="tela-login" id="tela-login" hidden>
+  <div class="login-cartao">
+    <div class="login-marca"><span class="logo"><i></i><i></i><i></i><i></i></span> Fluxo</div>
+    <p class="login-sub">Seus quadros, tarefas e prazos em um só lugar.</p>
+
+    <div id="painel-login">
+      <button type="button" class="btn-google" id="btn-login-google">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303C33.654 32.657 29.223 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/><path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571.001-.001.002-.001.003-.002l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/></svg>
+        Entrar com Google
+      </button>
+      <p class="login-aviso" id="aviso-google" hidden>O login com Google ainda não está configurado no servidor.</p>
+      <div class="login-divisor">ou com e-mail</div>
+      <label for="login-email">E-mail</label>
+      <input type="email" id="login-email" autocomplete="email" placeholder="voce@exemplo.com">
+      <label for="login-senha">Senha</label>
+      <input type="password" id="login-senha" autocomplete="current-password" placeholder="Sua senha">
+      <button class="btn btn-primario" id="btn-login-email" type="button" style="width:100%; margin-top:16px;">Entrar</button>
+      <div class="login-links">
+        <button type="button" id="btn-ir-criar-conta">Criar conta</button>
+        <button type="button" id="btn-ir-esqueci-senha">Esqueci a senha</button>
+      </div>
+    </div>
+
+    <div id="painel-criar-conta" hidden>
+      <h2>Criar conta</h2>
+      <label for="cadastro-nome">Nome (opcional)</label>
+      <input type="text" id="cadastro-nome" autocomplete="name" maxlength="100" placeholder="Como quer ser chamado">
+      <label for="cadastro-email">E-mail</label>
+      <input type="email" id="cadastro-email" autocomplete="email" placeholder="voce@exemplo.com">
+      <label for="cadastro-senha">Senha</label>
+      <input type="password" id="cadastro-senha" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+      <button class="btn btn-primario" id="btn-criar-conta" type="button" style="width:100%; margin-top:16px;">Criar conta</button>
+      <button type="button" class="login-voltar" id="btn-voltar-login-1">← Voltar ao login</button>
+    </div>
+
+    <div id="painel-verificar" hidden>
+      <h2>Verifique seu e-mail</h2>
+      <p class="login-aviso" id="texto-verificar">Enviamos um código de 6 dígitos para o seu e-mail.</p>
+      <label for="codigo-verificacao">Código</label>
+      <input type="text" id="codigo-verificacao" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
+      <button class="btn btn-primario" id="btn-verificar-codigo" type="button" style="width:100%; margin-top:16px;">Verificar e entrar</button>
+      <div class="login-links">
+        <button type="button" id="btn-reenviar-codigo">Reenviar código</button>
+        <button type="button" id="btn-voltar-login-2">Voltar ao login</button>
+      </div>
+    </div>
+
+    <div id="painel-esqueci" hidden>
+      <h2>Esqueci a senha</h2>
+      <p class="login-aviso">Informe o e-mail da conta para receber um código de redefinição.</p>
+      <label for="esqueci-email">E-mail</label>
+      <input type="email" id="esqueci-email" autocomplete="email" placeholder="voce@exemplo.com">
+      <button class="btn btn-primario" id="btn-esqueci-enviar" type="button" style="width:100%; margin-top:16px;">Enviar código</button>
+      <button type="button" class="login-voltar" id="btn-voltar-login-3">← Voltar ao login</button>
+    </div>
+
+    <div id="painel-redefinir" hidden>
+      <h2>Redefinir senha</h2>
+      <p class="login-aviso" id="texto-redefinir">Enviamos um código de 6 dígitos para o seu e-mail.</p>
+      <label for="redefinir-codigo">Código</label>
+      <input type="text" id="redefinir-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
+      <label for="redefinir-senha">Nova senha</label>
+      <input type="password" id="redefinir-senha" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+      <button class="btn btn-primario" id="btn-redefinir-senha" type="button" style="width:100%; margin-top:16px;">Redefinir senha</button>
+      <button type="button" class="login-voltar" id="btn-voltar-login-4">← Voltar ao login</button>
+    </div>
+
+    <div class="login-erro" id="login-erro" role="alert"></div>
+    <p class="login-aviso" id="aviso-email" hidden>O login por e-mail ainda não está configurado (falta a chave do Resend no servidor) — o envio do código não funciona. O login com Google continua funcionando quando configurado.</p>
+  </div>
+</div>
 <div class="fundo-sidebar" id="fundo-sidebar"></div>
 <div class="app">
 
   <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
     <div class="marca">
-      <span class="logo"><i></i><i></i><i></i></span>
+      <span class="logo"><i></i><i></i><i></i><i></i></span>
       Fluxo
     </div>
     <nav class="nav" aria-label="Seções">
-      <button type="button" class="nav-item ativo" id="nav-quadros"><span class="icone">▦</span> Quadros</button>
-      <button type="button" class="nav-item" id="nav-arquivados"><span class="icone">▣</span> Arquivados</button>
-      <button type="button" class="nav-item" id="nav-config"><span class="icone">⚙</span> Configurações</button>
+      <button type="button" class="nav-item ativo" id="nav-quadros"><span class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Quadros</button>
+      <button type="button" class="nav-item" id="nav-arquivados"><span class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="5" rx="1.5"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg></span> Arquivados</button>
+      <button type="button" class="nav-item" id="nav-config"><span class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.89a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87c.26.6.86 1 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg></span> Configurações</button>
     </nav>
-    <button type="button" class="btn-novo-quadro-lateral" id="btn-novo-quadro">+ Novo quadro</button>
     <div class="sidebar-rodape">
       <div class="tema-toggle" role="group" aria-label="Tema">
         <button type="button" id="btn-tema-claro" title="Tema claro" aria-label="Tema claro">☀</button>
         <button type="button" id="btn-tema-escuro" title="Tema escuro" aria-label="Tema escuro">☾</button>
       </div>
-      <div class="perfil"><span class="avatar">EA</span><span>Elison Araujo</span></div>
+      <button type="button" class="perfil" id="btn-perfil" aria-haspopup="menu" aria-label="Perfil e conta"><span class="avatar" id="perfil-avatar"></span><span class="nome" id="perfil-nome"></span><span class="chevron" aria-hidden="true">⌄</span></button>
     </div>
   </aside>
 
@@ -649,7 +832,7 @@
     <header class="navbar">
       <button type="button" class="btn-menu-lateral" id="btn-menu-lateral" aria-label="Abrir menu">☰</button>
       <div class="busca">
-        <span class="icone-busca" aria-hidden="true">⌕</span>
+        <span class="icone-busca" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg></span>
         <input type="text" id="busca" placeholder="Buscar em seus quadros..." aria-label="Buscar em seus quadros" autocomplete="off">
         <button type="button" class="limpar-busca" id="btn-limpar-busca" title="Limpar busca" aria-label="Limpar busca" hidden>×</button>
         <div class="resultados-busca" id="resultados-busca" hidden></div>
@@ -674,6 +857,7 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         <span class="rotulo-compartilhar"> Compartilhar</span>
       </button>
+      <span class="divisor-vertical" aria-hidden="true"></span>
       <button class="btn" id="btn-mais" type="button" aria-haspopup="menu">··· Mais ⌄</button>
     </div>
 
@@ -701,8 +885,8 @@
 </div>
 
 <div class="alternador-visao" id="alternador-visao" role="group" aria-label="Visualização" hidden>
-  <button type="button" id="btn-visao-kanban" title="Visualização Kanban" aria-label="Visualização Kanban">▦</button>
-  <button type="button" id="btn-visao-lista" title="Visualização em lista" aria-label="Visualização em lista">☰</button>
+  <button type="button" id="btn-visao-kanban" title="Visualização Kanban" aria-label="Visualização Kanban"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+  <button type="button" id="btn-visao-lista" title="Visualização em lista" aria-label="Visualização em lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="18" r="1" fill="currentColor" stroke="none"/></svg></button>
   <button type="button" id="btn-tela-cheia" title="Tela cheia" aria-label="Tela cheia">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
   </button>
@@ -787,7 +971,7 @@
 <div class="modal-fundo" id="modal-compartilhar">
   <div class="modal" role="dialog" aria-modal="true" aria-label="Compartilhar quadro">
     <h2>Compartilhar quadro</h2>
-    <p>Quem abrir este link vê o quadro (o Fluxo é de uso individual, sem login — não há convites nem permissões de acesso).</p>
+    <p>Quem abrir este link vê o quadro — mas só quem está logado na sua conta consegue abrir: o Fluxo é de uso individual, não há convites nem permissões de acesso.</p>
     <label for="link-compartilhar">Link do quadro</label>
     <div class="link-linha">
       <input type="text" id="link-compartilhar" readonly>
@@ -860,6 +1044,45 @@ let modoVisao = localStorage.getItem("fluxo-visao") === "lista" ? "lista" : "kan
 let buscaTermo = "";
 
 async function api(caminho, metodo = "GET", corpo) {
+  const cabecalhos = { "Content-Type": "application/json" };
+  const token = tokenSalvo();
+  if (token) cabecalhos["Authorization"] = "Bearer " + token;
+  const res = await fetch(caminho, {
+    method: metodo,
+    headers: cabecalhos,
+    body: corpo ? JSON.stringify(corpo) : undefined,
+  });
+  if (res.status === 401) {
+    // Sessão expirou ou token inválido: volta para a tela de login.
+    limparToken();
+    mostrarLogin();
+    throw new Error("Sessão expirada. Faça login novamente.");
+  }
+  if (res.status === 204) return null;
+  const dados = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(dados.erro || ("Erro " + res.status));
+  return dados;
+}
+
+/* ------------------------- Autenticação ------------------------- */
+
+const CHAVE_TOKEN = "fluxo-token";
+let usuarioAtual = null;
+let authConfig = { google: false, email: false };
+let emailEmVerificacao = "";
+
+function tokenSalvo() {
+  try { return localStorage.getItem(CHAVE_TOKEN); } catch (e) { return null; }
+}
+function salvarToken(token) {
+  try { localStorage.setItem(CHAVE_TOKEN, token); } catch (e) { /* sem storage */ }
+}
+function limparToken() {
+  try { localStorage.removeItem(CHAVE_TOKEN); } catch (e) { /* sem storage */ }
+}
+
+/** Chamadas de auth (sem token): o 401 aqui é erro de login, não expiração. */
+async function apiAuth(caminho, metodo = "POST", corpo) {
   const res = await fetch(caminho, {
     method: metodo,
     headers: { "Content-Type": "application/json" },
@@ -867,8 +1090,176 @@ async function api(caminho, metodo = "GET", corpo) {
   });
   if (res.status === 204) return null;
   const dados = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(dados.erro || ("Erro " + res.status));
+  if (!res.ok) {
+    const erro = new Error(dados.erro || ("Erro " + res.status));
+    erro.status = res.status;
+    throw erro;
+  }
   return dados;
+}
+
+function mostrarLogin() {
+  $("#tela-login").hidden = false;
+  document.querySelector(".app").hidden = true;
+  mostrarPainelLogin("login");
+}
+
+function mostrarPainelLogin(nome) {
+  for (const id of ["painel-login", "painel-criar-conta", "painel-verificar", "painel-esqueci", "painel-redefinir"]) {
+    $("#" + id).hidden = id !== "painel-" + nome;
+  }
+  mostrarErroLogin("");
+}
+
+function mostrarErroLogin(msg) {
+  const el = $("#login-erro");
+  el.textContent = msg || "";
+  el.classList.toggle("visivel", !!msg);
+}
+
+function entrarNoApp(usuario) {
+  usuarioAtual = usuario;
+  $("#tela-login").hidden = true;
+  document.querySelector(".app").hidden = false;
+  if (usuario) {
+    // O perfil mostra o nome real da sessão — nunca um nome fixo.
+    const nome = (usuario.nome || "").trim() || usuario.email;
+    $("#perfil-nome").textContent = nome;
+    const partes = nome.trim().split(/\s+/);
+    const iniciais = ((partes[0] || "").charAt(0) + (partes[1] || "").charAt(0)).toUpperCase();
+    $("#perfil-avatar").textContent = iniciais || "FL";
+  }
+}
+
+function mensagemErroGoogle(erro, provedor) {
+  switch (erro) {
+    case "google-cancelado": return "O login com Google foi cancelado.";
+    case "google-sessao-invalida": return "A sessão do Google expirou. Tente entrar de novo.";
+    case "google-nao-configurado": return "O login com Google não está configurado no servidor.";
+    case "google-email-nao-verificado": return "O Google não confirmou este e-mail. Verifique-o na sua conta Google e tente de novo.";
+    case "conta-outro-login": return "Este e-mail já tem conta com " + (provedor === "email" ? "e-mail e senha" : provedor) + ". Entre pelo método original.";
+    default: return "Não foi possível entrar com o Google.";
+  }
+}
+
+async function iniciarApp() {
+  // Callback do Google: o token volta no fragmento (#token=...) e o
+  // erro também (#erro=...). O fragmento nunca é enviado ao servidor.
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const tokenHash = hash.get("token");
+  const erroHash = hash.get("erro");
+  if (tokenHash) {
+    salvarToken(tokenHash);
+    history.replaceState(null, "", location.pathname + location.search);
+  } else if (erroHash) {
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  try {
+    authConfig = await apiAuth("/api/auth/config", "GET");
+  } catch (e) { authConfig = { google: false, email: false }; }
+  $("#btn-login-google").disabled = !authConfig.google;
+  $("#aviso-google").hidden = authConfig.google;
+  $("#aviso-email").hidden = authConfig.email;
+  if (erroHash) {
+    mostrarLogin();
+    mostrarErroLogin(mensagemErroGoogle(erroHash, hash.get("provedor")));
+    return;
+  }
+  const token = tokenSalvo();
+  if (!token) { mostrarLogin(); return; }
+  try {
+    const usuario = await api("/api/auth/eu");
+    entrarNoApp(usuario);
+    await carregarQuadros();
+  } catch (e) {
+    // No 401 o api() já limpou o token e mostrou o login; nos outros
+    // erros (rede), mostra o login com a mensagem.
+    if (tokenSalvo()) { mostrarLogin(); mostrarErroLogin(e.message || "Não foi possível entrar."); }
+  }
+}
+
+async function fazerLogin() {
+  const email = $("#login-email").value.trim().toLowerCase();
+  const senha = $("#login-senha").value;
+  if (!email || !senha) { mostrarErroLogin("Informe o e-mail e a senha."); return; }
+  try {
+    const sessao = await apiAuth("/api/auth/login", "POST", { email, senha });
+    salvarToken(sessao.token);
+    entrarNoApp(sessao.usuario);
+    await carregarQuadros();
+  } catch (e) {
+    if (e.status === 403) {
+      // E-mail não verificado: vai para a verificação (o login NÃO
+      // reenvia código sozinho — o 403 orienta o botão "Reenviar código").
+      emailEmVerificacao = email;
+      $("#texto-verificar").textContent = "Sua conta ainda não foi verificada. Digite o código de 6 dígitos enviado para " + email + " ou peça outro código.";
+      mostrarPainelLogin("verificar");
+    } else {
+      mostrarErroLogin(e.message || "Não foi possível entrar.");
+    }
+  }
+}
+
+async function criarConta() {
+  const nome = $("#cadastro-nome").value.trim();
+  const email = $("#cadastro-email").value.trim().toLowerCase();
+  const senha = $("#cadastro-senha").value;
+  if (!email || !senha) { mostrarErroLogin("Informe o e-mail e a senha."); return; }
+  try {
+    await apiAuth("/api/auth/registrar", "POST", { email, senha, nome: nome || undefined });
+    emailEmVerificacao = email;
+    $("#texto-verificar").textContent = "Enviamos um código de 6 dígitos para " + email + ". Digite-o abaixo para verificar sua conta.";
+    mostrarPainelLogin("verificar");
+    toast("Conta criada. Verifique o código no seu e-mail.");
+  } catch (e) { mostrarErroLogin(e.message || "Não foi possível criar a conta."); }
+}
+
+async function verificarCodigo() {
+  const codigo = $("#codigo-verificacao").value.trim();
+  if (codigo.length !== 6) { mostrarErroLogin("Digite o código de 6 dígitos."); return; }
+  try {
+    const sessao = await apiAuth("/api/auth/verificar", "POST", { email: emailEmVerificacao, codigo });
+    salvarToken(sessao.token);
+    entrarNoApp(sessao.usuario);
+    await carregarQuadros();
+  } catch (e) { mostrarErroLogin(e.message || "Código inválido ou expirado."); }
+}
+
+async function reenviarCodigo() {
+  try {
+    await apiAuth("/api/auth/reenviar-codigo", "POST", { email: emailEmVerificacao });
+    toast("Novo código enviado.");
+  } catch (e) { mostrarErroLogin(e.message || "Não foi possível reenviar o código."); }
+}
+
+async function pedirRedefinicao() {
+  const email = $("#esqueci-email").value.trim().toLowerCase();
+  if (!email) { mostrarErroLogin("Informe o e-mail da conta."); return; }
+  try {
+    await apiAuth("/api/auth/esqueci-senha", "POST", { email });
+    emailEmVerificacao = email;
+    $("#texto-redefinir").textContent = "Se a conta existir, enviamos um código de 6 dígitos para " + email + ". Digite-o abaixo com a senha nova.";
+    mostrarPainelLogin("redefinir");
+  } catch (e) { mostrarErroLogin(e.message || "Não foi possível enviar o código."); }
+}
+
+async function redefinirSenha() {
+  const codigo = $("#redefinir-codigo").value.trim();
+  const novaSenha = $("#redefinir-senha").value;
+  if (codigo.length !== 6 || !novaSenha) { mostrarErroLogin("Informe o código e a senha nova."); return; }
+  try {
+    await apiAuth("/api/auth/redefinir-senha", "POST", { email: emailEmVerificacao, codigo, novaSenha });
+    mostrarPainelLogin("login");
+    toast("Senha redefinida. Entre com a senha nova.");
+  } catch (e) { mostrarErroLogin(e.message || "Não foi possível redefinir a senha."); }
+}
+
+async function sair() {
+  try { await api("/api/auth/logout", "POST", {}); } catch (e) { /* sai mesmo assim */ }
+  limparToken();
+  usuarioAtual = null;
+  quadro = null; quadros = [];
+  mostrarLogin();
 }
 
 function toast(msg, erro = false) {
@@ -984,6 +1375,12 @@ function renderizarSeletor() {
     opt.textContent = q.nome;
     seletorEl.appendChild(opt);
   }
+  // Entrada de criação no próprio seletor (a sidebar da referência não
+  // tem botão de novo quadro): escolher abre o modal de novo quadro.
+  const novo = document.createElement("option");
+  novo.value = "__novo__";
+  novo.textContent = "＋ Novo quadro";
+  seletorEl.appendChild(novo);
   if (quadro) seletorEl.value = String(quadro.id);
 }
 
@@ -1349,7 +1746,19 @@ function criarCartaoEl(cartao) {
     c.textContent = "✓ " + cartao.subtarefasConcluidas + "/" + cartao.subtarefasTotal;
     meta.appendChild(c);
   }
-  if (meta.children.length) el.appendChild(meta);
+  // A linha de meta existe sempre: é onde fica o menu do cartão (⋮,
+  // como na referência), à direita — mesmo sem prazo nem checklist.
+  const espacador = document.createElement("span");
+  espacador.className = "spacer";
+  meta.appendChild(espacador);
+  const menuCartao = document.createElement("button");
+  menuCartao.type = "button";
+  menuCartao.className = "cartao-menu";
+  menuCartao.textContent = "⋮";
+  menuCartao.setAttribute("aria-label", "Opções do cartão");
+  menuCartao.addEventListener("click", (ev) => { ev.stopPropagation(); abrirMenuCartao(ev, cartao); });
+  meta.appendChild(menuCartao);
+  el.appendChild(meta);
 
   el.addEventListener("click", () => abrirModalCartao(cartao.id));
   el.addEventListener("dragstart", (ev) => {
@@ -1365,7 +1774,7 @@ function criarBotaoNovaLista() {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "btn-adicionar-lista";
-  btn.textContent = "+ Adicionar outra lista";
+  btn.textContent = "+ Adicionar outra";
   btn.addEventListener("click", () => abrirCompositorLista(btn));
   return btn;
 }
@@ -1710,12 +2119,82 @@ function abrirMenuColuna(ev, coluna) {
   menuAberto = menu;
 }
 
+function abrirMenuCartao(ev, cartao) {
+  ev.stopPropagation();
+  fecharMenu();
+  const menu = document.createElement("div");
+  menu.className = "menu";
+
+  const abrir = document.createElement("button");
+  abrir.type = "button";
+  abrir.textContent = "Abrir detalhes";
+  abrir.addEventListener("click", () => { fecharMenu(); abrirModalCartao(cartao.id); });
+  menu.appendChild(abrir);
+
+  const excluir = document.createElement("button");
+  excluir.type = "button";
+  excluir.className = "perigo";
+  excluir.textContent = "Excluir cartão";
+  excluir.addEventListener("click", async () => {
+    fecharMenu();
+    if (!confirm('Excluir o cartão "' + cartao.titulo + '"?')) return;
+    try {
+      await api("/api/cartoes/" + cartao.id, "DELETE");
+      toast("Cartão excluído.");
+      await abrirQuadro(quadro.id);
+      atualizarSino();
+    } catch (e) { erroApi(e); }
+  });
+  menu.appendChild(excluir);
+
+  document.body.appendChild(menu);
+  const r = ev.currentTarget.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(r.right - 200, window.innerWidth - 216)) + "px";
+  menu.style.top = (r.bottom + 6) + "px";
+  menuAberto = menu;
+}
+
+/* Menu do perfil (chevron na sidebar, como na referência): mostra o
+   e-mail da sessão e o Sair. Não há botão de Sair solto na sidebar. */
+function abrirMenuPerfil(ev) {
+  ev.stopPropagation();
+  fecharMenu();
+  const menu = document.createElement("div");
+  menu.className = "menu";
+
+  if (usuarioAtual && usuarioAtual.email) {
+    const rotulo = document.createElement("div");
+    rotulo.className = "rotulo";
+    rotulo.textContent = usuarioAtual.email;
+    menu.appendChild(rotulo);
+  }
+
+  const sairBtn = document.createElement("button");
+  sairBtn.type = "button";
+  sairBtn.id = "btn-sair";
+  sairBtn.textContent = "Sair";
+  sairBtn.addEventListener("click", async () => { fecharMenu(); await sair(); });
+  menu.appendChild(sairBtn);
+
+  document.body.appendChild(menu);
+  const r = ev.currentTarget.getBoundingClientRect();
+  menu.style.left = Math.min(r.left, window.innerWidth - 216) + "px";
+  menu.style.bottom = (window.innerHeight - r.top + 8) + "px";
+  menuAberto = menu;
+}
+
 function abrirMenuMais(ev) {
   ev.stopPropagation();
   fecharMenu();
   if (!quadro) return;
   const menu = document.createElement("div");
   menu.className = "menu";
+
+  const novo = document.createElement("button");
+  novo.type = "button";
+  novo.textContent = "Novo quadro";
+  novo.addEventListener("click", () => { fecharMenu(); abrirModalNovoQuadro(); });
+  menu.appendChild(novo);
 
   const renomear = document.createElement("button");
   renomear.type = "button";
@@ -2180,7 +2659,15 @@ async function enviarAnexo(arquivo) {
   const form = new FormData();
   form.append("arquivo", arquivo);
   try {
-    const res = await fetch("/api/cartoes/" + cartaoAberto.id + "/anexos", { method: "POST", body: form });
+    const cabecalhos = {};
+    const token = tokenSalvo();
+    if (token) cabecalhos["Authorization"] = "Bearer " + token;
+    const res = await fetch("/api/cartoes/" + cartaoAberto.id + "/anexos", { method: "POST", headers: cabecalhos, body: form });
+    if (res.status === 401) {
+      limparToken();
+      mostrarLogin();
+      throw new Error("Sessão expirada. Faça login novamente.");
+    }
     const dados = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(dados.erro || ("Erro " + res.status));
     toast("Anexo enviado.");
@@ -2287,8 +2774,14 @@ function fecharModalConfig() {
 
 /* ------------------------- Eventos globais ------------------------- */
 
-seletorEl.addEventListener("change", () => abrirQuadro(Number(seletorEl.value)));
-$("#btn-novo-quadro").addEventListener("click", abrirModalNovoQuadro);
+seletorEl.addEventListener("change", () => {
+  if (seletorEl.value === "__novo__") {
+    if (quadro) seletorEl.value = String(quadro.id);
+    abrirModalNovoQuadro();
+    return;
+  }
+  abrirQuadro(Number(seletorEl.value));
+});
 $("#btn-novo-quadro-vazio").addEventListener("click", abrirModalNovoQuadro);
 $("#btn-cancelar-novo-quadro").addEventListener("click", fecharModalNovoQuadro);
 $("#btn-criar-quadro").addEventListener("click", criarQuadro);
@@ -2355,6 +2848,27 @@ $("#btn-tema-escuro-modal").addEventListener("click", () => aplicarTema("escuro"
 $("#btn-menu-lateral").addEventListener("click", abrirSidebar);
 $("#fundo-sidebar").addEventListener("click", fecharSidebar);
 
+$("#btn-login-google").addEventListener("click", () => { location.href = "/api/auth/google"; });
+$("#btn-login-email").addEventListener("click", fazerLogin);
+$("#login-email").addEventListener("keydown", (ev) => { if (ev.key === "Enter") fazerLogin(); });
+$("#login-senha").addEventListener("keydown", (ev) => { if (ev.key === "Enter") fazerLogin(); });
+$("#btn-ir-criar-conta").addEventListener("click", () => mostrarPainelLogin("criar-conta"));
+$("#btn-ir-esqueci-senha").addEventListener("click", () => mostrarPainelLogin("esqueci"));
+$("#btn-criar-conta").addEventListener("click", criarConta);
+$("#cadastro-senha").addEventListener("keydown", (ev) => { if (ev.key === "Enter") criarConta(); });
+$("#btn-verificar-codigo").addEventListener("click", verificarCodigo);
+$("#codigo-verificacao").addEventListener("keydown", (ev) => { if (ev.key === "Enter") verificarCodigo(); });
+$("#btn-reenviar-codigo").addEventListener("click", reenviarCodigo);
+$("#btn-esqueci-enviar").addEventListener("click", pedirRedefinicao);
+$("#esqueci-email").addEventListener("keydown", (ev) => { if (ev.key === "Enter") pedirRedefinicao(); });
+$("#btn-redefinir-senha").addEventListener("click", redefinirSenha);
+$("#redefinir-senha").addEventListener("keydown", (ev) => { if (ev.key === "Enter") redefinirSenha(); });
+$("#btn-voltar-login-1").addEventListener("click", () => mostrarPainelLogin("login"));
+$("#btn-voltar-login-2").addEventListener("click", () => mostrarPainelLogin("login"));
+$("#btn-voltar-login-3").addEventListener("click", () => mostrarPainelLogin("login"));
+$("#btn-voltar-login-4").addEventListener("click", () => mostrarPainelLogin("login"));
+$("#btn-perfil").addEventListener("click", abrirMenuPerfil);
+
 buscaEl.addEventListener("input", aplicarBusca);
 $("#btn-limpar-busca").addEventListener("click", () => { limparBusca(); buscaEl.focus(); });
 $("#btn-limpar-busca-vazia").addEventListener("click", () => { limparBusca(); buscaEl.focus(); });
@@ -2384,7 +2898,7 @@ document.addEventListener("keydown", (ev) => {
 
 aplicarTema(localStorage.getItem("fluxo-tema") === "claro" ? "claro" : "escuro");
 atualizarAlternador();
-carregarQuadros();
+iniciarApp();
 </script>
 </body>
 </html>

@@ -48,6 +48,19 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
+    /** Cria o quadro já com dono (é o que as rotas autenticadas usam). */
+    fun criarQuadroPara(usuarioId: Long, nome: String, modelo: String, cor: String): QuadroCompleto {
+        val colunasModelo = Modelos.colunasDo(modelo)
+            ?: throw IllegalArgumentException("modelo desconhecido: $modelo")
+        return tx {
+            val quadroId = inserirQuadroPara(usuarioId, nome, cor)
+            colunasModelo.forEachIndexed { indice, nomeColuna ->
+                inserirColuna(quadroId, nomeColuna, indice)
+            }
+            buscarQuadro(quadroId)!!
+        }
+    }
+
     private fun inserirQuadro(nome: String, cor: String): Long {
         conn.prepareStatement(
             "INSERT INTO quadros (nome, cor, created_at) VALUES (?, ?, ?)",
@@ -64,12 +77,55 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
+    /** Mesmo insert, com o dono (quadros criados logado sempre têm dono). */
+    private fun inserirQuadroPara(usuarioId: Long, nome: String, cor: String): Long {
+        conn.prepareStatement(
+            "INSERT INTO quadros (nome, cor, usuario_id, created_at) VALUES (?, ?, ?, ?)",
+            PreparedStatement.RETURN_GENERATED_KEYS
+        ).use { stmt ->
+            stmt.setString(1, nome)
+            stmt.setString(2, cor)
+            stmt.setLong(3, usuarioId)
+            stmt.setLong(4, agora())
+            stmt.executeUpdate()
+            stmt.generatedKeys.use { rs ->
+                rs.next()
+                return rs.getLong(1)
+            }
+        }
+    }
+
+    /**
+     * Cópia do conteúdo de [origem] (colunas e cartões) para o quadro
+     * [novoId]. Usado por [duplicarQuadro] e [duplicarQuadroPara].
+     */
+    private fun copiarConteudoQuadro(origem: QuadroCompleto, novoId: Long) {
+        for (coluna in origem.colunas) {
+            val novaColunaId = inserirColuna(novoId, coluna.nome, coluna.posicao)
+            for (cartao in coluna.cartoes) {
+                inserirCartao(
+                    novaColunaId, cartao.titulo, cartao.descricao,
+                    cartao.prioridade, cartao.dataLimite, cartao.posicao
+                )
+            }
+        }
+    }
+
     fun listarQuadros(): List<QuadroResumo> = listarQuadrosPorArquivado(false)
+
+    /** Quadros ativos do usuário (o seletor só mostra os dele). */
+    fun listarQuadrosPara(usuarioId: Long): List<QuadroResumo> =
+        listarQuadrosPorArquivado(false, usuarioId)
 
     /** Quadros arquivados (não aparecem no seletor nem na lista ativa). */
     fun listarArquivados(): List<QuadroResumo> = listarQuadrosPorArquivado(true)
 
-    private fun listarQuadrosPorArquivado(arquivado: Boolean): List<QuadroResumo> = synchronized(banco.trava) {
+    /** Quadros arquivados do usuário. */
+    fun listarArquivadosPara(usuarioId: Long): List<QuadroResumo> =
+        listarQuadrosPorArquivado(true, usuarioId)
+
+    private fun listarQuadrosPorArquivado(arquivado: Boolean, usuarioId: Long? = null): List<QuadroResumo> = synchronized(banco.trava) {
+        val filtroDono = if (usuarioId == null) "" else " AND q.usuario_id = ?"
         conn.prepareStatement(
             """
             SELECT q.id, q.nome, q.cor, q.arquivado, q.created_at,
@@ -77,11 +133,12 @@ class Repositorio(private val banco: Banco) {
                      JOIN colunas col ON col.id = c.coluna_id
                     WHERE col.quadro_id = q.id) AS total
               FROM quadros q
-             WHERE q.arquivado = ?
+             WHERE q.arquivado = ?$filtroDono
              ORDER BY q.created_at ASC, q.id ASC
             """.trimIndent()
         ).use { stmt ->
             stmt.setInt(1, if (arquivado) 1 else 0)
+            if (usuarioId != null) stmt.setLong(2, usuarioId)
             stmt.executeQuery().use { rs ->
                 val lista = mutableListOf<QuadroResumo>()
                 while (rs.next()) {
@@ -112,6 +169,88 @@ class Repositorio(private val banco: Banco) {
                     createdAt = rs.getLong("created_at"),
                     colunas = listarColunasComCartoes(id)
                 )
+            }
+        }
+    }
+
+    /** Busca o quadro só quando ele é do usuário (senão null, sem revelar que existe). */
+    fun buscarQuadroPara(id: Long, usuarioId: Long): QuadroCompleto? {
+        if (!quadroPertenceA(id, usuarioId)) return null
+        return buscarQuadro(id)
+    }
+
+    /** O quadro [quadroId] é do usuário [usuarioId]? */
+    fun quadroPertenceA(quadroId: Long, usuarioId: Long): Boolean = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT 1 FROM quadros WHERE id = ? AND usuario_id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, quadroId)
+            stmt.setLong(2, usuarioId)
+            stmt.executeQuery().use { it.next() }
+        }
+    }
+
+    /** Dono do quadro pela coluna (para checar a posse antes de mexer nela). */
+    fun quadroIdDaColuna(colunaId: Long): Long? {
+        conn.prepareStatement("SELECT quadro_id FROM colunas WHERE id = ?").use { stmt ->
+            stmt.setLong(1, colunaId)
+            stmt.executeQuery().use { rs ->
+                return if (rs.next()) rs.getLong(1) else null
+            }
+        }
+    }
+
+    /** Dono do quadro pelo cartão. */
+    fun quadroIdDoCartao(cartaoId: Long): Long? = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT col.quadro_id FROM cartoes c " +
+                "JOIN colunas col ON col.id = c.coluna_id WHERE c.id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, cartaoId)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null else rs.getLong(1)
+            }
+        }
+    }
+
+    /** Dono do quadro pela subtarefa. */
+    fun quadroIdDaSubtarefa(subtarefaId: Long): Long? = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT col.quadro_id FROM subtarefas s " +
+                "JOIN cartoes c ON c.id = s.cartao_id " +
+                "JOIN colunas col ON col.id = c.coluna_id WHERE s.id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, subtarefaId)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null else rs.getLong(1)
+            }
+        }
+    }
+
+    /** Dono do quadro pelo comentário. */
+    fun quadroIdDoComentario(comentarioId: Long): Long? = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT col.quadro_id FROM comentarios cm " +
+                "JOIN cartoes c ON c.id = cm.cartao_id " +
+                "JOIN colunas col ON col.id = c.coluna_id WHERE cm.id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, comentarioId)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null else rs.getLong(1)
+            }
+        }
+    }
+
+    /** Dono do quadro pelo anexo. */
+    fun quadroIdDoAnexo(anexoId: Long): Long? = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT col.quadro_id FROM anexos a " +
+                "JOIN cartoes c ON c.id = a.cartao_id " +
+                "JOIN colunas col ON col.id = c.coluna_id WHERE a.id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, anexoId)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null else rs.getLong(1)
             }
         }
     }
@@ -154,15 +293,15 @@ class Repositorio(private val banco: Banco) {
     fun duplicarQuadro(id: Long): QuadroCompleto? = tx {
         val origem = buscarQuadro(id) ?: return@tx null
         val novoId = inserirQuadro("${origem.nome} (cópia)", origem.cor)
-        for (coluna in origem.colunas) {
-            val novaColunaId = inserirColuna(novoId, coluna.nome, coluna.posicao)
-            for (cartao in coluna.cartoes) {
-                inserirCartao(
-                    novaColunaId, cartao.titulo, cartao.descricao,
-                    cartao.prioridade, cartao.dataLimite, cartao.posicao
-                )
-            }
-        }
+        copiarConteudoQuadro(origem, novoId)
+        buscarQuadro(novoId)
+    }
+
+    /** Duplica só quando o quadro é do usuário; a cópia já nasce com o mesmo dono. */
+    fun duplicarQuadroPara(id: Long, usuarioId: Long): QuadroCompleto? = tx {
+        val origem = buscarQuadroPara(id, usuarioId) ?: return@tx null
+        val novoId = inserirQuadroPara(usuarioId, "${origem.nome} (cópia)", origem.cor)
+        copiarConteudoQuadro(origem, novoId)
         buscarQuadro(novoId)
     }
 
@@ -286,15 +425,6 @@ class Repositorio(private val banco: Banco) {
         }
         renumerarColunas(idsColunasDoQuadro(quadroId))
         true
-    }
-
-    private fun quadroIdDaColuna(colunaId: Long): Long? {
-        conn.prepareStatement("SELECT quadro_id FROM colunas WHERE id = ?").use { stmt ->
-            stmt.setLong(1, colunaId)
-            stmt.executeQuery().use { rs ->
-                return if (rs.next()) rs.getLong(1) else null
-            }
-        }
     }
 
     private fun idsColunasDoQuadro(quadroId: Long): List<Long> {

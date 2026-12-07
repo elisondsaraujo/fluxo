@@ -17,17 +17,36 @@ fun main() {
     // DATABASE_URL manda (Postgres, na Vercel); sem ela, SQLite local.
     val banco = Banco.criar()
     val repo = Repositorio(banco)
+    val repoAuth = RepositorioAuth(banco)
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
+
+    // Fail-fast: o callback do Google precisa de uma base URL pública
+    // para montar o redirect URI. Sem Google, APP_BASE_URL é opcional.
+    val googleConfigurado = System.getenv("GOOGLE_CLIENT_ID")?.isNotBlank() == true &&
+        System.getenv("GOOGLE_CLIENT_SECRET")?.isNotBlank() == true
+    val baseUrl = System.getenv("APP_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+    if (googleConfigurado && baseUrl == null) {
+        System.err.println(
+            "ERRO: GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET estão definidos, " +
+                "mas APP_BASE_URL não. Defina APP_BASE_URL com a URL pública do app " +
+                "(ex.: https://fluxo-elisonaraujos-projects.vercel.app) " +
+                "ou remova as credenciais do Google."
+        )
+        kotlin.system.exitProcess(1)
+    }
+    if (!EnvioEmail.configurado()) {
+        println("Aviso: RESEND_API_KEY não definida — o login por e-mail não envia código (veja o README).")
+    }
 
     println("Fluxo — quadro Kanban")
     println("Banco: ${banco.descricao()} | porta: $port")
 
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
-        configureApp(banco, repo)
+        configureApp(banco, repo, repoAuth)
     }.start(wait = true)
 }
 
-fun Application.configureApp(banco: Banco, repo: Repositorio) {
+fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: RepositorioAuth) {
     install(ContentNegotiation) {
         json(
             Json {
@@ -49,7 +68,8 @@ fun Application.configureApp(banco: Banco, repo: Repositorio) {
             call.respond(HttpStatusCode.InternalServerError, ErroResposta("erro interno"))
         }
     }
-    rotasFluxo(repo, banco)
+    rotasFluxo(repo, banco, repoAuth)
+    rotasAuth(repoAuth)
     routing {
         staticResources("/", "static")
     }
