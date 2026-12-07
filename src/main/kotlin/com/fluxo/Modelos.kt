@@ -184,6 +184,9 @@ data class EsqueciSenhaRequest(val email: String)
 data class RedefinirSenhaRequest(val email: String, val codigo: String, val novaSenha: String)
 
 @Serializable
+data class TrocarSenhaRequest(val senhaAtual: String, val novaSenha: String)
+
+@Serializable
 data class AuthConfig(val google: Boolean, val email: Boolean)
 
 @Serializable
@@ -230,6 +233,10 @@ object Validacao {
     const val MAX_COMENTARIO = 5000
     /** Tamanho máximo de um anexo: 5 MiB. */
     const val MAX_ANEXO_BYTES: Long = 5L * 1024 * 1024
+    /** Teto do corpo multipart TOTAL do upload (arquivo + demais partes): 6 MiB. */
+    const val MAX_MULTIPART_TOTAL_BYTES: Long = 6L * 1024 * 1024
+    /** Teto do nome do arquivo: 255 caracteres. */
+    const val MAX_NOME_ARQUIVO = 255
     const val MAX_ANEXOS_POR_CARTAO = 10
 
     val PRIORIDADES = setOf("baixa", "media", "alta")

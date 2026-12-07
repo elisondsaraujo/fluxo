@@ -106,9 +106,10 @@ object EnvioEmail {
             HttpJson.postJson("https://api.resend.com/emails", apiKey, corpo)
             Resultado.Enviado
         } catch (e: Exception) {
-            // Sem detalhes do destinatário no log.
-            System.err.println("Falha ao enviar e-mail via Resend: ${e.message}")
-            Resultado.Falha(e.message ?: "falha no envio")
+            // Sem detalhes no log: a mensagem pode carregar o corpo da
+            // resposta do Resend (com o e-mail do destinatário).
+            System.err.println("Falha ao enviar e-mail via Resend")
+            Resultado.Falha("falha no envio")
         }
     }
 }

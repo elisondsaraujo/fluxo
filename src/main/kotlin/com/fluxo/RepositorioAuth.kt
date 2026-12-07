@@ -8,7 +8,8 @@ import java.sql.PreparedStatement
  * - Senhas: só o hash PBKDF2 (ver [Senhas]); nunca em texto claro.
  * - Sessões: só o hash SHA-256 do token (ver [Tokens]); o token em si
  *   só existe no cliente e na resposta do login/verificação.
- * - Códigos: só o hash SHA-256 do código de 6 dígitos (ver [Codigos]).
+ * - Códigos: só o hash SHA-256(salt + codigo) (ver [Codigos]); o
+ *   salt aleatório por código fica na coluna `salt` (v6).
  * - Um código por e-mail: salvar um código apaga os anteriores do
  *   mesmo e-mail — pedir a redefinição invalida um código de cadastro
  *   pendente e vice-versa (o mais recente vale e o anterior morre).
@@ -36,9 +37,19 @@ data class CodigoVerificacao(
     val id: Long,
     val email: String,
     val codigoHash: String,
+    /** Salt do hash (v6); null = linha legada, hash sem salt. */
+    val salt: String?,
     val tentativas: Int,
     val createdAt: Long,
     val expiraEm: Long
+)
+
+/** Linha de bloqueio progressivo de login (tabela `tentativas_login`). */
+data class TentativaLogin(
+    val emailHash: String,
+    val falhas: Int,
+    val bloqueadoAte: Long,
+    val atualizadoEm: Long
 )
 
 class RepositorioAuth(private val banco: Banco) {
@@ -69,8 +80,13 @@ class RepositorioAuth(private val banco: Banco) {
     }
 
     companion object {
-        /** Sessão válida por 30 dias. */
-        const val DURACAO_SESSAO_MS: Long = 30L * 24 * 60 * 60 * 1000
+        /**
+         * Sessão válida por 7 dias (antes: 30). Paliativo ao token em
+         * `localStorage`: um token roubado vale menos tempo. Migrar
+         * para cookie HttpOnly está PENDENTE (exige reescrever o
+         * frontend) — ver README.
+         */
+        const val DURACAO_SESSAO_MS: Long = 7L * 24 * 60 * 60 * 1000
 
         /** Código de verificação válido por 10 minutos. */
         const val DURACAO_CODIGO_MS: Long = 10L * 60 * 1000
@@ -83,6 +99,23 @@ class RepositorioAuth(private val banco: Banco) {
 
         /** Intervalo mínimo entre dois códigos para o mesmo e-mail. */
         const val INTERVALO_REENVIO_MS: Long = 60_000
+
+        /**
+         * Bloqueio progressivo de login: (falhas acumuladas →
+         * duração do bloqueio). 5 falhas → 5 min; 10 → 15 min;
+         * 20 ou mais → 60 min. O bloqueio é por e-mail (hash) e vive
+         * no banco, então vale entre instâncias.
+         *
+         * ATENÇÃO — DoS de conta: um atacante pode travar a conta da
+         * vítima com 5 senhas erradas. O login com Google continua
+         * funcionando como saída (não passa por este bloqueio) — e a
+         * vítima sempre pode redefinir a senha com o código do e-mail.
+         */
+        val LIMIARES_BLOQUEIO_LOGIN: List<Pair<Int, Long>> = listOf(
+            5 to 5L * 60 * 1000,
+            10 to 15L * 60 * 1000,
+            20 to 60L * 60 * 1000
+        )
     }
 
     // ------------------------------------------------------------------
@@ -350,7 +383,116 @@ class RepositorioAuth(private val banco: Banco) {
         }
     }
 
-    /** Apaga sessões e códigos expirados (chamado a cada login). Devolve quantos foram apagados. */
+    /** Apaga todas as sessões do usuário EXCETO a do [tokenAtual] (que continua válida). */
+    fun revogarSessoesExceto(usuarioId: Long, tokenAtual: String): Int = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "DELETE FROM sessoes WHERE usuario_id = ? AND token_hash <> ?"
+        ).use { stmt ->
+            stmt.setLong(1, usuarioId)
+            stmt.setString(2, Tokens.hash(tokenAtual))
+            stmt.executeUpdate()
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Bloqueio progressivo de login (tabela `tentativas_login`, v6)
+    // ------------------------------------------------------------------
+
+    /** Hash do e-mail normalizado — é o único identificador guardado (nunca o e-mail). */
+    private fun hashEmailLogin(email: String): String = Tokens.hash(normalizarEmail(email))
+
+    /**
+     * Até quando a conta está bloqueada (ms), ou null quando não há
+     * bloqueio ativo. Linhas com bloqueio expirado não são apagadas
+     * aqui — o contador de falhas continua valendo (o próximo erro
+     * re-bloqueia pelo limiar já atingido).
+     */
+    fun bloqueioLoginAte(email: String): Long? = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT bloqueado_ate FROM tentativas_login WHERE email_hash = ?"
+        ).use { stmt ->
+            stmt.setString(1, hashEmailLogin(email))
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) return null
+                val ate = rs.getLong("bloqueado_ate")
+                if (ate > agora()) ate else null
+            }
+        }
+    }
+
+    /**
+     * Registra uma falha de login e devolve o novo `bloqueado_ate`
+     * (ms) quando o limiar foi atingido, ou null quando ainda não há
+     * bloqueio. A duração segue [LIMIARES_BLOQUEIO_LOGIN]: a cada
+     * falha, o maior limiar já atingido vale — inclusive acima de 20
+     * falhas (cada erro renova os 60 min).
+     */
+    fun registrarFalhaLogin(email: String): Long? = tx {
+        val hash = hashEmailLogin(email)
+        val agora = agora()
+        val falhasAntes = conn.prepareStatement(
+            "SELECT falhas FROM tentativas_login WHERE email_hash = ?"
+        ).use { stmt ->
+            stmt.setString(1, hash)
+            stmt.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+        }
+        val falhas = falhasAntes + 1
+        val duracao = LIMIARES_BLOQUEIO_LOGIN
+            .filter { falhas >= it.first }
+            .maxByOrNull { it.first }?.second
+        val bloqueadoAte = if (duracao == null) 0L else agora + duracao
+        if (falhasAntes == 0) {
+            conn.prepareStatement(
+                "INSERT INTO tentativas_login (email_hash, falhas, bloqueado_ate, atualizado_em) " +
+                    "VALUES (?, ?, ?, ?)"
+            ).use { stmt ->
+                stmt.setString(1, hash)
+                stmt.setInt(2, falhas)
+                stmt.setLong(3, bloqueadoAte)
+                stmt.setLong(4, agora)
+                stmt.executeUpdate()
+            }
+        } else {
+            conn.prepareStatement(
+                "UPDATE tentativas_login SET falhas = ?, bloqueado_ate = ?, atualizado_em = ? " +
+                    "WHERE email_hash = ?"
+            ).use { stmt ->
+                stmt.setInt(1, falhas)
+                stmt.setLong(2, bloqueadoAte)
+                stmt.setLong(3, agora)
+                stmt.setString(4, hash)
+                stmt.executeUpdate()
+            }
+        }
+        if (bloqueadoAte > 0) bloqueadoAte else null
+    }
+
+    /** Login com sucesso: zera o contador e o bloqueio. */
+    fun limparFalhasLogin(email: String) {
+        synchronized(banco.trava) {
+            conn.prepareStatement("DELETE FROM tentativas_login WHERE email_hash = ?").use { stmt ->
+                stmt.setString(1, hashEmailLogin(email))
+                stmt.executeUpdate()
+            }
+        }
+    }
+
+    /** Linha de bloqueio (para testes). */
+    fun buscarTentativaLogin(email: String): TentativaLogin? = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT email_hash, falhas, bloqueado_ate, atualizado_em FROM tentativas_login WHERE email_hash = ?"
+        ).use { stmt ->
+            stmt.setString(1, hashEmailLogin(email))
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null else TentativaLogin(
+                    emailHash = rs.getString("email_hash"),
+                    falhas = rs.getInt("falhas"),
+                    bloqueadoAte = rs.getLong("bloqueado_ate"),
+                    atualizadoEm = rs.getLong("atualizado_em")
+                )
+            }
+        }
+    }
     fun expurgarExpirados(): Int = tx {
         val agora = agora()
         val sessoes = conn.prepareStatement("DELETE FROM sessoes WHERE expira_em <= ?").use { stmt ->
@@ -420,12 +562,14 @@ class RepositorioAuth(private val banco: Banco) {
     // ------------------------------------------------------------------
 
     /**
-     * Salva o código (só o hash) e devolve o código em texto claro para
-     * o envio — o chamador envia por e-mail e descarta. Salvar apaga os
-     * códigos anteriores do e-mail: um código por e-mail.
+     * Salva o código (só o hash, com salt aleatório por código) e
+     * devolve o código em texto claro para o envio — o chamador envia
+     * por e-mail e descarta. Salvar apaga os códigos anteriores do
+     * e-mail: um código por e-mail.
      */
     fun salvarCodigo(email: String): String = tx {
         val codigo = Codigos.gerar()
+        val salt = Codigos.gerarSalt()
         val agora = agora()
         val normalizado = normalizarEmail(email)
         conn.prepareStatement("DELETE FROM codigos_verificacao WHERE email = ?").use { stmt ->
@@ -433,13 +577,14 @@ class RepositorioAuth(private val banco: Banco) {
             stmt.executeUpdate()
         }
         conn.prepareStatement(
-            "INSERT INTO codigos_verificacao (email, codigo_hash, tentativas, created_at, expira_em) " +
-                "VALUES (?, ?, 0, ?, ?)"
+            "INSERT INTO codigos_verificacao (email, codigo_hash, salt, tentativas, created_at, expira_em) " +
+                "VALUES (?, ?, ?, 0, ?, ?)"
         ).use { stmt ->
             stmt.setString(1, normalizado)
-            stmt.setString(2, Codigos.hash(codigo))
-            stmt.setLong(3, agora)
-            stmt.setLong(4, agora + DURACAO_CODIGO_MS)
+            stmt.setString(2, Codigos.hash(codigo, salt))
+            stmt.setString(3, salt)
+            stmt.setLong(4, agora)
+            stmt.setLong(5, agora + DURACAO_CODIGO_MS)
             stmt.executeUpdate()
         }
         codigo
@@ -447,7 +592,7 @@ class RepositorioAuth(private val banco: Banco) {
 
     fun buscarCodigo(email: String): CodigoVerificacao? = synchronized(banco.trava) {
         conn.prepareStatement(
-            "SELECT id, email, codigo_hash, tentativas, created_at, expira_em " +
+            "SELECT id, email, codigo_hash, salt, tentativas, created_at, expira_em " +
                 "FROM codigos_verificacao WHERE email = ?"
         ).use { stmt ->
             stmt.setString(1, normalizarEmail(email))
@@ -457,6 +602,7 @@ class RepositorioAuth(private val banco: Banco) {
                     id = rs.getLong("id"),
                     email = rs.getString("email"),
                     codigoHash = rs.getString("codigo_hash"),
+                    salt = rs.getString("salt"),
                     tentativas = rs.getInt("tentativas"),
                     createdAt = rs.getLong("created_at"),
                     expiraEm = rs.getLong("expira_em")
@@ -488,19 +634,66 @@ class RepositorioAuth(private val banco: Banco) {
         atualizados > 0
     }
 
-    /** Valida o código (hash em tempo constante, expiração e tentativas). */
+    /** Valida o código (hash com salt em tempo constante, expiração e tentativas). */
     fun validarCodigo(email: String, codigo: String): Boolean {
         val normalizado = normalizarEmail(email)
         val salvo = buscarCodigo(normalizado) ?: return false
         if (salvo.expiraEm <= agora()) return false
         if (salvo.tentativas >= MAX_TENTATIVAS_CODIGO) return false
-        val esperado = Codigos.hash(codigo.trim())
+        val esperado = Codigos.hash(codigo.trim(), salvo.salt)
         val ok = java.security.MessageDigest.isEqual(
             salvo.codigoHash.toByteArray(Charsets.UTF_8),
             esperado.toByteArray(Charsets.UTF_8)
         )
         if (!ok) registrarTentativaCodigo(normalizado)
         return ok
+    }
+
+    /**
+     * Valida E consome o código numa única operação atômica: o
+     * DELETE só apaga a linha quando o hash bate, o código não
+     * expirou e ainda há tentativas — e só é válido quando
+     * exatamente 1 linha foi afetada. Duas requisições paralelas
+     * com o mesmo código não passam as duas: a segunda encontra a
+     * linha já apagada. É o que /verificar e /redefinir-senha usam;
+     * [validarCodigo] + [consumirCodigo] em chamadas separadas têm
+     * a corrida (o segundo uso passava antes do DELETE).
+     */
+    fun consumirCodigoAtomico(email: String, codigo: String): Boolean = tx {
+        val normalizado = normalizarEmail(email)
+        val salvo = buscarCodigo(normalizado) ?: return@tx false
+        if (salvo.expiraEm <= agora()) return@tx false
+        if (salvo.tentativas >= MAX_TENTATIVAS_CODIGO) return@tx false
+        val esperado = Codigos.hash(codigo.trim(), salvo.salt)
+        val ok = java.security.MessageDigest.isEqual(
+            salvo.codigoHash.toByteArray(Charsets.UTF_8),
+            esperado.toByteArray(Charsets.UTF_8)
+        )
+        if (!ok) {
+            // Código errado: incrementa as tentativas (mesma regra
+            // de registrarTentativaCodigo, inline para não aninhar
+            // transações — o UPDATE só acontece enquanto tentativas < 5).
+            conn.prepareStatement(
+                "UPDATE codigos_verificacao SET tentativas = tentativas + 1 " +
+                    "WHERE email = ? AND tentativas < ?"
+            ).use { stmt ->
+                stmt.setString(1, normalizado)
+                stmt.setInt(2, MAX_TENTATIVAS_CODIGO)
+                stmt.executeUpdate()
+            }
+            return@tx false
+        }
+        val apagados = conn.prepareStatement(
+            "DELETE FROM codigos_verificacao " +
+                "WHERE email = ? AND codigo_hash = ? AND expira_em > ? AND tentativas < ?"
+        ).use { stmt ->
+            stmt.setString(1, normalizado)
+            stmt.setString(2, salvo.codigoHash)
+            stmt.setLong(3, agora())
+            stmt.setInt(4, MAX_TENTATIVAS_CODIGO)
+            stmt.executeUpdate()
+        }
+        apagados == 1
     }
 
     fun consumirCodigo(email: String) {

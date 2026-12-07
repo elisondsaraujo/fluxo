@@ -99,7 +99,9 @@ object HttpJson {
         val resposta = ExecutorHttp.executar(metodo, url, token, corpo, contentType, 1_048_576)
         val corpoTexto = String(resposta.corpo, Charsets.UTF_8)
         if (resposta.status !in 200..299) {
-            throw RuntimeException("HTTP ${resposta.status} em $url: ${corpoTexto.take(300)}")
+            // Só o status e a URL: o corpo da resposta de erro pode
+            // carregar dados do usuário (ex.: o userinfo do Google).
+            throw RuntimeException("HTTP ${resposta.status} em $url")
         }
         return json.parseToJsonElement(corpoTexto) as JsonObject
     }

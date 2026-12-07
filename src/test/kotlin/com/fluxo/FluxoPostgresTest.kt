@@ -39,13 +39,13 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres cria tabelas e marca versao 5 em meta`() {
+    fun `migracao postgres cria tabelas e marca versao 6 em meta`() {
         assertTrue(banco.ping())
         assertEquals(ModoBanco.POSTGRES, banco.modo)
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                 assertTrue(rs.next())
-                assertEquals("5", rs.getString(1))
+                assertEquals("6", rs.getString(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.tables " +
@@ -54,12 +54,14 @@ class FluxoPostgresTest {
                 assertTrue(rs.next())
                 assertEquals(3, rs.getInt(1))
             }
+            // Tabelas de auth (v4), states OAuth (v5) e tentativas de
+            // login (v6).
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.tables " +
-                    "WHERE table_name IN ('usuarios', 'sessoes', 'codigos_verificacao', 'oauth_states')"
+                    "WHERE table_name IN ('usuarios', 'sessoes', 'codigos_verificacao', 'oauth_states', 'tentativas_login')"
             ).use { rs ->
                 assertTrue(rs.next())
-                assertEquals(4, rs.getInt(1))
+                assertEquals(5, rs.getInt(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.columns " +
@@ -72,7 +74,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v1 para v5 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v1 para v6 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         // Banco v1 montado à mão (DDL antigo + meta '1'); o H2 em
         // memória sobrevive entre conexões com DB_CLOSE_DELAY=-1.
         val url = "jdbc:h2:mem:fluxo_pg_v1_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
@@ -110,7 +112,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("5", rs.getString(1))
+                    assertEquals("6", rs.getString(1))
                 }
             }
             val lista = repoV3.listarQuadros()
@@ -123,7 +125,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v2 para v5 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v2 para v6 cria tabelas de tarefas sem perder dados`() {
         // Banco v2 montado à mão (DDL com arquivado + meta '2').
         val url = "jdbc:h2:mem:fluxo_pg_v2_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
@@ -167,7 +169,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("5", rs.getString(1))
+                    assertEquals("6", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +
@@ -331,7 +333,7 @@ class FluxoPostgresTest {
 
     @Test
     fun `converterDatabaseUrl tira credenciais com caracteres especiais da URL`() {
-        // Senha com @ ? & # / : o driver JDBC 42.7.4 rejeita a URL
+        // Senha com @ ? & # / : o driver JDBC rejeita a URL
         // quando as credenciais vão embutidas (lê senha@host como
         // porta). Via Properties a senha chega intacta.
         val config = Banco.converterDatabaseUrl(
@@ -426,7 +428,7 @@ class FluxoPostgresTest {
     // ------------------------- Auth (v4) no Postgres -------------------------
 
     @Test
-    fun `migracao postgres v3 para v5 cria tabelas de auth e usuario_id sem perder dados`() {
+    fun `migracao postgres v3 para v6 cria tabelas de auth e usuario_id sem perder dados`() {
         val url = "jdbc:h2:mem:fluxo_pg_v3_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
             conn.createStatement().use { stmt ->
@@ -489,7 +491,7 @@ class FluxoPostgresTest {
             bancoV4.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("5", rs.getString(1))
+                    assertEquals("6", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +

@@ -36,6 +36,14 @@ object Senhas {
     /** Teto no login: maior que o do cadastro para não trancar contas legadas. */
     const val MAX_LOGIN = 1024
 
+    /**
+     * Piso de iterações aceito na verificação: um hash gravado com
+     * menos iterações que isso (ex.: importado de um sistema antigo ou
+     * forjado numa linha adulterada) é recusado — o custo baixo
+     * permitiria força bruta barata contra a senha.
+     */
+    const val MIN_ITERACOES_ACEITAS = 100_000
+
     /** Erro de tamanho da senha no cadastro, ou null quando ok. */
     fun erroTamanhoCadastro(senha: String): String? = when {
         senha.length < 8 -> "A senha deve ter no mínimo 8 caracteres."
@@ -79,6 +87,9 @@ object Senhas {
             val partes = armazenado.split("$")
             if (partes.size != 4 || partes[0] != "pbkdf2") return false
             val iteracoes = partes[1].toInt()
+            // Piso de iterações: hash fraco não valida, mesmo com a
+            // senha certa (ver MIN_ITERACOES_ACEITAS).
+            if (iteracoes < MIN_ITERACOES_ACEITAS) return false
             val dec = Base64.getDecoder()
             val salt = dec.decode(partes[2])
             val esperado = dec.decode(partes[3])
@@ -113,7 +124,13 @@ object Tokens {
     }
 }
 
-/** Códigos de verificação de e-mail (6 dígitos). No banco fica SÓ o hash. */
+/**
+ * Códigos de verificação de e-mail (6 dígitos). No banco fica SÓ o
+ * hash — com salt por código (ver [hash]): sem salt, os 900 mil
+ * valores possíveis permitem reverter qualquer código vivo offline
+ * num vazamento do banco; com salt aleatório por código, cada código
+ * exige o seu próprio dicionário.
+ */
 object Codigos {
     fun gerar(): String {
         // 6 dígitos, sem zero à esquerda (100000–999999).
@@ -121,10 +138,26 @@ object Codigos {
         return n.toString()
     }
 
-    fun hash(codigo: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(codigo.toByteArray(Charsets.UTF_8))
+    /** Salt aleatório por código (16 bytes, hexadecimal). */
+    fun gerarSalt(): String {
+        val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Hash do código: `SHA-256(salt + codigo)` quando há salt.
+     * `salt == null` é o formato LEGADO (linhas gravadas antes da v6,
+     * que ficam sem salt até expirarem — no máximo 10 min): só existe
+     * para não invalidar códigos já emitidos na migração.
+     */
+    fun hash(codigo: String, salt: String?): String {
+        val entrada = if (salt == null) codigo else salt + codigo
+        val digest = MessageDigest.getInstance("SHA-256").digest(entrada.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }
+
+    /** Formato legado, sem salt — só para compatibilidade de testes. */
+    fun hash(codigo: String): String = hash(codigo, null)
 }
 
 /** Validação de e-mail: sintaxe + existência do domínio (MX). */

@@ -607,6 +607,11 @@
   .cores-modal .cor-dot { width: 28px; height: 28px; }
   .cores-modal .cor-dot.ativa { box-shadow: 0 0 0 2px var(--color-primary); }
   .config-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--campo-borda); }
+  .config-bloco { padding: 10px 0; border-bottom: 1px solid var(--campo-borda); }
+  .config-bloco .rotulo { font-size: 14px; font-weight: 600; }
+  .config-bloco .descricao { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+  .config-bloco input[type="password"] { width: 100%; border: 2px solid var(--campo-borda); border-radius: 6px; padding: 9px 10px; outline: none; background: var(--campo-bg); color: var(--color-text-primary); margin-top: 8px; }
+  .config-bloco input[type="password"]:focus { border-color: var(--color-primary); }
   .config-linha:last-child { border-bottom: none; }
   .config-linha .rotulo { font-size: 14px; font-weight: 600; }
   .config-linha .descricao { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
@@ -1016,6 +1021,20 @@
         <div class="descricao">Limpa a lembrança de qual quadro abrir na próxima vez.</div>
       </div>
       <button class="btn btn-neutro" id="btn-esquecer-quadro" type="button">Esquecer</button>
+    </div>
+    <div class="config-bloco">
+      <div class="rotulo">Senha</div>
+      <div class="descricao">Trocar a senha encerra todas as sessões, inclusive esta — você precisará entrar de novo.</div>
+      <input type="password" id="senha-atual" placeholder="Senha atual" autocomplete="current-password" minlength="8" maxlength="128">
+      <input type="password" id="senha-nova" placeholder="Senha nova (mínimo 8 caracteres)" autocomplete="new-password" minlength="8" maxlength="128">
+      <div style="margin-top: 8px; text-align: right;"><button class="btn btn-neutro" id="btn-trocar-senha" type="button">Trocar senha</button></div>
+    </div>
+    <div class="config-linha">
+      <div>
+        <div class="rotulo">Outras sessões</div>
+        <div class="descricao">Encerra a sessão em outros navegadores e aparelhos. Esta continua.</div>
+      </div>
+      <button class="btn btn-neutro" id="btn-revogar-outras" type="button">Encerrar outras sessões</button>
     </div>
     <div class="modal-acoes">
       <button class="btn btn-neutro" id="btn-fechar-config" type="button">Fechar</button>
@@ -2778,6 +2797,33 @@ function fecharModalConfig() {
   $("#modal-config").classList.remove("aberto");
 }
 
+/* Trocar a senha (revoga TODAS as sessões, inclusive a atual) e
+   encerrar as outras sessões — painel Configurações. */
+async function trocarSenha() {
+  const senhaAtual = $("#senha-atual").value;
+  const novaSenha = $("#senha-nova").value;
+  if (!senhaAtual || !novaSenha) { toast("Informe a senha atual e a nova.", true); return; }
+  try {
+    await api("/api/auth/trocar-senha", "POST", { senhaAtual, novaSenha });
+    $("#senha-atual").value = "";
+    $("#senha-nova").value = "";
+    fecharModalConfig();
+    toast("Senha alterada. Entre novamente com a senha nova.");
+    // A troca revogou todas as sessões, inclusive esta.
+    limparToken();
+    usuarioAtual = null;
+    quadro = null; quadros = [];
+    mostrarLogin();
+  } catch (e) { toast(e.message || "Não foi possível trocar a senha.", true); }
+}
+
+async function revogarOutrasSessoes() {
+  try {
+    const res = await api("/api/auth/revogar-todas", "POST", {});
+    toast(res.mensagem || "Outras sessões encerradas.");
+  } catch (e) { toast(e.message || "Não foi possível encerrar as outras sessões.", true); }
+}
+
 /* ------------------------- Eventos globais ------------------------- */
 
 seletorEl.addEventListener("change", () => {
@@ -2846,6 +2892,9 @@ $("#btn-esquecer-quadro").addEventListener("click", () => {
   localStorage.removeItem("fluxo-quadro-atual");
   toast("Quadro atual esquecido.");
 });
+$("#btn-trocar-senha").addEventListener("click", trocarSenha);
+$("#senha-nova").addEventListener("keydown", (ev) => { if (ev.key === "Enter") trocarSenha(); });
+$("#btn-revogar-outras").addEventListener("click", revogarOutrasSessoes);
 $("#btn-tema-claro").addEventListener("click", () => aplicarTema("claro"));
 $("#btn-tema-escuro").addEventListener("click", () => aplicarTema("escuro"));
 $("#btn-tema-claro-modal").addEventListener("click", () => aplicarTema("claro"));

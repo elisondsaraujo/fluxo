@@ -11,6 +11,31 @@ import kotlinx.serialization.SerializationException
 
 private const val COR_PADRAO = "#0079bf"
 
+/** Janela do rate limit de escrita (15 min). */
+private const val JANELA_ESCRITA_MS = 15L * 60 * 1000
+
+/**
+ * Rate limit das rotas de escrita (criar/editar/apagar/mover/
+ * duplicar/anexar/comentar): 300 req/15min por usuário + 200/IP/
+ * 15min. Responde 429 quando estoura. GETs de leitura NÃO são
+ * limitados. Em memória (limitação conhecida do [RateLimit]: zera no
+ * restart e não vale entre instâncias — um rate limit distribuído
+ * está PENDENTE para decisão).
+ */
+private suspend fun ApplicationCall.limitarEscrita(usuarioId: Long): Boolean {
+    val ip = ipCliente()
+    if (!RateLimit.tentar("escrita:usuario:$usuarioId", 300, JANELA_ESCRITA_MS) ||
+        !RateLimit.tentar("escrita:ip:$ip", 200, JANELA_ESCRITA_MS)
+    ) {
+        respond(
+            HttpStatusCode.TooManyRequests,
+            ErroResposta("Muitas alterações. Aguarde 15 minutos.")
+        )
+        return false
+    }
+    return true
+}
+
 /** 400 com mensagem — o frontend mostra o texto no toast. */
 private suspend fun ApplicationCall.erro400(mensagem: String) =
     respond(HttpStatusCode.BadRequest, ErroResposta(mensagem))
@@ -64,6 +89,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             post("/quadros") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
+                if (!call.limitarEscrita(usuarioId)) return@post
                 val corpo = try {
                     call.receive<CriarQuadroRequest>()
                 } catch (_: SerializationException) {
@@ -92,6 +118,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             put("/quadros/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
+                if (!call.limitarEscrita(usuarioId)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -115,7 +142,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (!repo.quadroPertenceA(id, usuarioId)) {
                     return@put call.erro404("quadro não encontrado")
                 }
-                if (!repo.renomearQuadro(id, nome, cor, corpo.arquivado)) {
+                if (!repo.renomearQuadro(id, nome, cor, corpo.arquivado, usuarioId)) {
                     return@put call.erro404("quadro não encontrado")
                 }
                 call.respond(repo.buscarQuadro(id)!!)
@@ -123,6 +150,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             post("/quadros/{id}/duplicar") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
+                if (!call.limitarEscrita(usuarioId)) return@post
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val copia = repo.duplicarQuadroPara(id, usuarioId)
@@ -132,18 +160,20 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             delete("/quadros/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
+                if (!call.limitarEscrita(usuarioId)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 if (!repo.quadroPertenceA(id, usuarioId)) {
                     return@delete call.erro404("quadro não encontrado")
                 }
-                if (!repo.excluirQuadro(id)) return@delete call.erro404("quadro não encontrado")
+                if (!repo.excluirQuadro(id, usuarioId)) return@delete call.erro404("quadro não encontrado")
                 call.respond(HttpStatusCode.NoContent)
             }
 
             // ------------------------- Colunas -------------------------
             post("/quadros/{id}/colunas") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
+                if (!call.limitarEscrita(usuarioId)) return@post
                 val quadroId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val corpo = try {
@@ -156,13 +186,14 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (!repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@post call.erro404("quadro não encontrado")
                 }
-                val coluna = repo.criarColuna(quadroId, nome)
+                val coluna = repo.criarColuna(quadroId, nome, usuarioId)
                     ?: return@post call.erro404("quadro não encontrado")
                 call.respond(HttpStatusCode.Created, coluna)
             }
 
             put("/colunas/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
+                if (!call.limitarEscrita(usuarioId)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -182,25 +213,27 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@put call.erro404("coluna não encontrada")
                 }
-                if (!repo.editarColuna(id, nome, corpo.posicao)) return@put call.erro404("coluna não encontrada")
+                if (!repo.editarColuna(id, nome, corpo.posicao, usuarioId)) return@put call.erro404("coluna não encontrada")
                 call.respond(repo.buscarColuna(id)!!)
             }
 
             delete("/colunas/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
+                if (!call.limitarEscrita(usuarioId)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDaColuna(id)
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@delete call.erro404("coluna não encontrada")
                 }
-                if (!repo.excluirColuna(id)) return@delete call.erro404("coluna não encontrada")
+                if (!repo.excluirColuna(id, usuarioId)) return@delete call.erro404("coluna não encontrada")
                 call.respond(HttpStatusCode.NoContent)
             }
 
             // ------------------------- Cartões -------------------------
             post("/colunas/{id}/cartoes") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
+                if (!call.limitarEscrita(usuarioId)) return@post
                 val colunaId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val corpo = try {
@@ -221,7 +254,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@post call.erro404("coluna não encontrada")
                 }
-                val cartao = repo.criarCartao(colunaId, titulo, descricao, corpo.prioridade, corpo.dataLimite)
+                val cartao = repo.criarCartao(colunaId, titulo, descricao, corpo.prioridade, corpo.dataLimite, usuarioId)
                     ?: return@post call.erro404("coluna não encontrada")
                 call.respond(HttpStatusCode.Created, cartao)
             }
@@ -240,6 +273,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             put("/cartoes/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
+                if (!call.limitarEscrita(usuarioId)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -270,7 +304,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@put call.erro404("cartão não encontrado")
                 }
-                if (!repo.editarCartao(id, titulo, descricao, prioridade, corpo.dataLimite, corpo.removerDataLimite)) {
+                if (!repo.editarCartao(id, titulo, descricao, prioridade, corpo.dataLimite, corpo.removerDataLimite, usuarioId)) {
                     return@put call.erro404("cartão não encontrado")
                 }
                 call.respond(repo.buscarCartao(id)!!)
@@ -278,18 +312,20 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             delete("/cartoes/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
+                if (!call.limitarEscrita(usuarioId)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDoCartao(id)
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@delete call.erro404("cartão não encontrado")
                 }
-                if (!repo.excluirCartao(id)) return@delete call.erro404("cartão não encontrado")
+                if (!repo.excluirCartao(id, usuarioId)) return@delete call.erro404("cartão não encontrado")
                 call.respond(HttpStatusCode.NoContent)
             }
 
             put("/cartoes/{id}/mover") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
+                if (!call.limitarEscrita(usuarioId)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -309,7 +345,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroDestinoId == null || !repo.quadroPertenceA(quadroDestinoId, usuarioId)) {
                     return@put call.erro404("cartão ou coluna não encontrado")
                 }
-                val cartao = repo.moverCartao(id, corpo.colunaId, corpo.posicao)
+                val cartao = repo.moverCartao(id, corpo.colunaId, corpo.posicao, usuarioId)
                     ?: return@put call.erro404("cartão ou coluna não encontrado")
                 call.respond(cartao)
             }
@@ -329,6 +365,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             post("/cartoes/{id}/subtarefas") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
+                if (!call.limitarEscrita(usuarioId)) return@post
                 val cartaoId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val corpo = try {
@@ -342,13 +379,14 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@post call.erro404("cartão não encontrado")
                 }
-                val subtarefa = repo.criarSubtarefa(cartaoId, titulo)
+                val subtarefa = repo.criarSubtarefa(cartaoId, titulo, usuarioId)
                     ?: return@post call.erro404("cartão não encontrado")
                 call.respond(HttpStatusCode.Created, subtarefa)
             }
 
             put("/subtarefas/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
+                if (!call.limitarEscrita(usuarioId)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -370,7 +408,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@put call.erro404("subtarefa não encontrada")
                 }
-                if (!repo.editarSubtarefa(id, titulo, corpo.concluida, corpo.posicao)) {
+                if (!repo.editarSubtarefa(id, titulo, corpo.concluida, corpo.posicao, usuarioId)) {
                     return@put call.erro404("subtarefa não encontrada")
                 }
                 call.respond(HttpStatusCode.NoContent)
@@ -378,26 +416,28 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             put("/subtarefas/{id}/alternar") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
+                if (!call.limitarEscrita(usuarioId)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val quadroId = repo.quadroIdDaSubtarefa(id)
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@put call.erro404("subtarefa não encontrada")
                 }
-                val subtarefa = repo.alternarSubtarefa(id)
+                val subtarefa = repo.alternarSubtarefa(id, usuarioId)
                     ?: return@put call.erro404("subtarefa não encontrada")
                 call.respond(subtarefa)
             }
 
             delete("/subtarefas/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
+                if (!call.limitarEscrita(usuarioId)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDaSubtarefa(id)
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@delete call.erro404("subtarefa não encontrada")
                 }
-                if (!repo.excluirSubtarefa(id)) return@delete call.erro404("subtarefa não encontrada")
+                if (!repo.excluirSubtarefa(id, usuarioId)) return@delete call.erro404("subtarefa não encontrada")
                 call.respond(HttpStatusCode.NoContent)
             }
 
@@ -416,6 +456,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             post("/cartoes/{id}/comentarios") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
+                if (!call.limitarEscrita(usuarioId)) return@post
                 val cartaoId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val corpo = try {
@@ -429,20 +470,21 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@post call.erro404("cartão não encontrado")
                 }
-                val comentario = repo.criarComentario(cartaoId, texto)
+                val comentario = repo.criarComentario(cartaoId, texto, usuarioId)
                     ?: return@post call.erro404("cartão não encontrado")
                 call.respond(HttpStatusCode.Created, comentario)
             }
 
             delete("/comentarios/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
+                if (!call.limitarEscrita(usuarioId)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDoComentario(id)
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@delete call.erro404("comentário não encontrado")
                 }
-                if (!repo.excluirComentario(id)) return@delete call.erro404("comentário não encontrado")
+                if (!repo.excluirComentario(id, usuarioId)) return@delete call.erro404("comentário não encontrado")
                 call.respond(HttpStatusCode.NoContent)
             }
 
@@ -461,6 +503,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             post("/cartoes/{id}/anexos") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
+                if (!call.limitarEscrita(usuarioId)) return@post
                 val cartaoId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val quadroId = repo.quadroIdDoCartao(cartaoId)
@@ -476,19 +519,34 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                     return@post call.erro400("envio inválido (use multipart com o campo 'arquivo')")
                 }
                 var nome: String? = null
-                var tipoMime = "application/octet-stream"
                 var conteudo: ByteArray? = null
                 var grandeDemais = false
+                var totalDemais = false
+                // Teto do corpo multipart TOTAL (6 MiB): soma o arquivo
+                // (já limitado a 5 MiB em streaming) e as demais partes
+                // (campos de formulário). Partes de arquivo extras com
+                // o mesmo nome são descartadas sem leitura — os bytes
+                // delas nunca chegam à memória.
+                var totalLido = 0L
                 multipart.forEachPart { parte ->
                     when (parte) {
                         is PartData.FileItem -> {
                             if (parte.name == "arquivo" && conteudo == null && !grandeDemais) {
                                 nome = parte.originalFileName?.trim()?.takeIf { it.isNotEmpty() }
-                                tipoMime = parte.contentType?.withoutParameters()?.toString()
-                                    ?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
                                 conteudo = lerComLimite(parte.provider(), Validacao.MAX_ANEXO_BYTES)
-                                if (conteudo == null) grandeDemais = true
+                                val lido = conteudo
+                                if (lido == null) {
+                                    grandeDemais = true
+                                } else {
+                                    totalLido += lido.size
+                                    if (totalLido > Validacao.MAX_MULTIPART_TOTAL_BYTES) totalDemais = true
+                                }
                             }
+                            parte.release()
+                        }
+                        is PartData.FormItem -> {
+                            totalLido += parte.value.length
+                            if (totalLido > Validacao.MAX_MULTIPART_TOTAL_BYTES) totalDemais = true
                             parte.release()
                         }
                         else -> parte.release()
@@ -500,12 +558,26 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                         ErroResposta("arquivo maior que 5 MB")
                     )
                 }
+                if (totalDemais) {
+                    return@post call.respond(
+                        HttpStatusCode.PayloadTooLarge,
+                        ErroResposta("envio maior que 6 MB")
+                    )
+                }
                 // O `var` é mutado dentro do forEachPart, então o smart
                 // cast não vale: o Elvis aqui garante o tipo não-nulo.
                 val nomeArquivo = nome ?: return@post call.erro400("nenhum arquivo enviado (campo 'arquivo')")
+                if (nomeArquivo.length > Validacao.MAX_NOME_ARQUIVO) {
+                    return@post call.erro400("nome do arquivo maior que ${Validacao.MAX_NOME_ARQUIVO} caracteres")
+                }
                 val conteudoArquivo = conteudo ?: return@post call.erro400("nenhum arquivo enviado (campo 'arquivo')")
+                // O tipo vem dos MAGIC BYTES do conteúdo (ver Anexos),
+                // nunca do Content-Type enviado pelo cliente: um HTML
+                // disfarçado de image/png é recusado com 400.
+                val tipoMime = Anexos.detectarTipo(conteudoArquivo, nomeArquivo)
+                    ?: return@post call.erro400("tipo de arquivo não permitido")
                 val anexo = try {
-                    repo.criarAnexo(cartaoId, nomeArquivo, tipoMime, conteudoArquivo)
+                    repo.criarAnexo(cartaoId, nomeArquivo, tipoMime, conteudoArquivo, usuarioId)
                 } catch (e: IllegalStateException) {
                     return@post call.erro400(e.message ?: "limite de anexos atingido")
                 } ?: return@post call.erro404("cartão não encontrado")
@@ -524,24 +596,30 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 val nomeSeguro = anexo.nome
                     .replace("\\", "_").replace("\"", "_")
                     .replace("\r", "").replace("\n", "")
+                    .take(Validacao.MAX_NOME_ARQUIVO)
                 call.response.header(
                     HttpHeaders.ContentDisposition,
                     "attachment; filename=\"$nomeSeguro\""
                 )
-                val tipo = runCatching { ContentType.parse(anexo.tipoMime) }
+                // Só MIME da allowlist sai no download: linhas antigas
+                // (com o MIME copiado do cliente) e qualquer valor fora
+                // da allowlist viram application/octet-stream — um HTML
+                // gravado nunca é servido como text/html.
+                val tipo = runCatching { ContentType.parse(Anexos.mimeParaDownload(anexo.tipoMime)) }
                     .getOrDefault(ContentType.Application.OctetStream)
                 call.respondBytes(anexo.conteudo, tipo)
             }
 
             delete("/anexos/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
+                if (!call.limitarEscrita(usuarioId)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDoAnexo(id)
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@delete call.erro404("anexo não encontrado")
                 }
-                if (!repo.excluirAnexo(id)) return@delete call.erro404("anexo não encontrado")
+                if (!repo.excluirAnexo(id, usuarioId)) return@delete call.erro404("anexo não encontrado")
                 call.respond(HttpStatusCode.NoContent)
             }
         }

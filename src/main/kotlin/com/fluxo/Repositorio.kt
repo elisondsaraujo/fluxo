@@ -255,8 +255,24 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun renomearQuadro(id: Long, nome: String?, cor: String?, arquivado: Boolean? = null): Boolean = tx {
-        if (nome == null && cor == null && arquivado == null) return@tx buscarQuadroExiste(id)
+    /**
+     * Defesa em profundidade (item 11 da auditoria): as rotas já
+     * checam a posse antes de chamar o repositório, mas os métodos de
+     * escrita aceitam um `usuarioId` opcional e impõem a posse de novo
+     * — no SQL (`WHERE ... AND usuario_id = ?`) ou pela resolução de
+     * dono já existente ([quadroIdDaColuna], [quadroIdDoCartao]...).
+     * Com `usuarioId == null` (chamadas legadas/testes sem usuário) o
+     * comportamento é o antigo, sem checagem. As rotas autenticadas
+     * sempre passam o dono.
+     */
+    private fun pertenceAoUsuario(quadroId: Long?, usuarioId: Long?): Boolean =
+        usuarioId == null || (quadroId != null && quadroPertenceA(quadroId, usuarioId))
+
+    fun renomearQuadro(id: Long, nome: String?, cor: String?, arquivado: Boolean? = null, usuarioId: Long? = null): Boolean = tx {
+        if (nome == null && cor == null && arquivado == null) {
+            return@tx if (usuarioId == null) buscarQuadroExiste(id)
+            else quadroPertenceA(id, usuarioId)
+        }
         val partes = mutableListOf<String>()
         val valores = mutableListOf<Any>()
         if (nome != null) {
@@ -271,7 +287,14 @@ class Repositorio(private val banco: Banco) {
             partes += "arquivado = ?"
             valores += if (arquivado) 1 else 0
         }
-        conn.prepareStatement("UPDATE quadros SET ${partes.joinToString(", ")} WHERE id = ?").use { stmt ->
+        // Os nomes de coluna abaixo são LITERAIS FIXOS do código
+        // ("nome", "cor", "arquivado") — nunca vêm da requisição.
+        // Só os VALORES são parâmetros (?): nenhum nome de coluna ou
+        // fragmento de SQL pode ser injetado por aqui.
+        conn.prepareStatement(
+            "UPDATE quadros SET ${partes.joinToString(", ")} WHERE id = ?" +
+                if (usuarioId == null) "" else " AND usuario_id = ?"
+        ).use { stmt ->
             valores.forEachIndexed { i, v ->
                 when (v) {
                     is String -> stmt.setString(i + 1, v)
@@ -280,6 +303,7 @@ class Repositorio(private val banco: Banco) {
                 }
             }
             stmt.setLong(valores.size + 1, id)
+            if (usuarioId != null) stmt.setLong(valores.size + 2, usuarioId)
             stmt.executeUpdate() > 0
         }
     }
@@ -305,9 +329,13 @@ class Repositorio(private val banco: Banco) {
         buscarQuadro(novoId)
     }
 
-    fun excluirQuadro(id: Long): Boolean = tx {
-        conn.prepareStatement("DELETE FROM quadros WHERE id = ?").use { stmt ->
+    fun excluirQuadro(id: Long, usuarioId: Long? = null): Boolean = tx {
+        conn.prepareStatement(
+            "DELETE FROM quadros WHERE id = ?" +
+                if (usuarioId == null) "" else " AND usuario_id = ?"
+        ).use { stmt ->
             stmt.setLong(1, id)
+            if (usuarioId != null) stmt.setLong(2, usuarioId)
             stmt.executeUpdate() > 0
         }
     }
@@ -340,8 +368,9 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun criarColuna(quadroId: Long, nome: String): ColunaResposta? {
+    fun criarColuna(quadroId: Long, nome: String, usuarioId: Long? = null): ColunaResposta? {
         if (!buscarQuadroExiste(quadroId)) return null
+        if (!pertenceAoUsuario(quadroId, usuarioId)) return null
         return tx {
             val posicao = contarColunas(quadroId)
             val id = inserirColuna(quadroId, nome, posicao)
@@ -395,8 +424,9 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun editarColuna(id: Long, nome: String?, posicao: Int?): Boolean {
+    fun editarColuna(id: Long, nome: String?, posicao: Int?, usuarioId: Long? = null): Boolean {
         val coluna = buscarColuna(id) ?: return false
+        if (!pertenceAoUsuario(quadroIdDaColuna(id), usuarioId)) return false
         return tx {
             if (nome != null) {
                 conn.prepareStatement("UPDATE colunas SET nome = ? WHERE id = ?").use { stmt ->
@@ -417,8 +447,9 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun excluirColuna(id: Long): Boolean = tx {
+    fun excluirColuna(id: Long, usuarioId: Long? = null): Boolean = tx {
         val quadroId = quadroIdDaColuna(id) ?: return@tx false
+        if (!pertenceAoUsuario(quadroId, usuarioId)) return@tx false
         conn.prepareStatement("DELETE FROM colunas WHERE id = ?").use { stmt ->
             stmt.setLong(1, id)
             if (stmt.executeUpdate() == 0) return@tx false
@@ -459,9 +490,11 @@ class Repositorio(private val banco: Banco) {
         titulo: String,
         descricao: String,
         prioridade: String,
-        dataLimite: String?
+        dataLimite: String?,
+        usuarioId: Long? = null
     ): CartaoResposta? {
         if (quadroIdDaColuna(colunaId) == null) return null
+        if (!pertenceAoUsuario(quadroIdDaColuna(colunaId), usuarioId)) return null
         return tx {
             val posicao = contarCartoes(colunaId)
             val id = inserirCartao(colunaId, titulo, descricao, prioridade, dataLimite, posicao)
@@ -577,9 +610,11 @@ class Repositorio(private val banco: Banco) {
         descricao: String?,
         prioridade: String?,
         dataLimite: String?,
-        removerDataLimite: Boolean
+        removerDataLimite: Boolean,
+        usuarioId: Long? = null
     ): Boolean = tx {
         val atual = buscarCartao(id) ?: return@tx false
+        if (!pertenceAoUsuario(quadroIdDoCartao(id), usuarioId)) return@tx false
         val partes = mutableListOf<String>()
         val valores = mutableListOf<Any?>()
         if (titulo != null) {
@@ -601,6 +636,9 @@ class Repositorio(private val banco: Banco) {
             valores += dataLimite
         }
         if (partes.isEmpty()) return@tx true
+        // Os nomes de coluna abaixo são LITERAIS FIXOS do código
+        // ("titulo", "descricao", "prioridade", "data_limite") — nunca
+        // vêm da requisição. Só os VALORES são parâmetros (?).
         conn.prepareStatement("UPDATE cartoes SET ${partes.joinToString(", ")} WHERE id = ?").use { stmt ->
             valores.forEachIndexed { i, v -> stmt.setString(i + 1, v as String) }
             stmt.setLong(valores.size + 1, id)
@@ -608,7 +646,8 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun excluirCartao(id: Long): Boolean = tx {
+    fun excluirCartao(id: Long, usuarioId: Long? = null): Boolean = tx {
+        if (!pertenceAoUsuario(quadroIdDoCartao(id), usuarioId)) return@tx false
         val colunaId = colunaIdDoCartao(id) ?: return@tx false
         conn.prepareStatement("DELETE FROM cartoes WHERE id = ?").use { stmt ->
             stmt.setLong(1, id)
@@ -657,7 +696,9 @@ class Repositorio(private val banco: Banco) {
      * Renumera a coluna de origem e a de destino. Mesma coluna =
      * só reordena.
      */
-    fun moverCartao(id: Long, colunaDestinoId: Long, posicao: Int): CartaoResposta? = tx {
+    fun moverCartao(id: Long, colunaDestinoId: Long, posicao: Int, usuarioId: Long? = null): CartaoResposta? = tx {
+        if (!pertenceAoUsuario(quadroIdDoCartao(id), usuarioId)) return@tx null
+        if (!pertenceAoUsuario(quadroIdDaColuna(colunaDestinoId), usuarioId)) return@tx null
         val origemId = colunaIdDoCartao(id) ?: return@tx null
         if (quadroIdDaColuna(colunaDestinoId) == null) return@tx null
         val destinoIds = idsCartoesDaColuna(colunaDestinoId).filter { it != id }.toMutableList()
@@ -709,8 +750,9 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun criarSubtarefa(cartaoId: Long, titulo: String): SubtarefaResposta? {
+    fun criarSubtarefa(cartaoId: Long, titulo: String, usuarioId: Long? = null): SubtarefaResposta? {
         if (colunaIdDoCartao(cartaoId) == null) return null
+        if (!pertenceAoUsuario(quadroIdDoCartao(cartaoId), usuarioId)) return null
         return tx {
             val posicao = contarSubtarefas(cartaoId)
             val id = inserirSubtarefa(cartaoId, titulo, posicao)
@@ -745,10 +787,14 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun editarSubtarefa(id: Long, titulo: String?, concluida: Boolean?, posicao: Int?): Boolean {
+    fun editarSubtarefa(id: Long, titulo: String?, concluida: Boolean?, posicao: Int?, usuarioId: Long? = null): Boolean {
         if (buscarSubtarefa(id) == null) return false
+        if (!pertenceAoUsuario(quadroIdDaSubtarefa(id), usuarioId)) return false
         return tx {
             if (titulo != null || concluida != null) {
+                // Os nomes de coluna abaixo são LITERAIS FIXOS do
+                // código ("titulo", "concluida") — nunca vêm da
+                // requisição. Só os VALORES são parâmetros (?).
                 val partes = mutableListOf<String>()
                 val valores = mutableListOf<Any>()
                 if (titulo != null) {
@@ -783,7 +829,8 @@ class Repositorio(private val banco: Banco) {
     }
 
     /** Inverte o estado de concluída e devolve a subtarefa atualizada. */
-    fun alternarSubtarefa(id: Long): SubtarefaResposta? = tx {
+    fun alternarSubtarefa(id: Long, usuarioId: Long? = null): SubtarefaResposta? = tx {
+        if (!pertenceAoUsuario(quadroIdDaSubtarefa(id), usuarioId)) return@tx null
         val atual = buscarSubtarefa(id) ?: return@tx null
         conn.prepareStatement("UPDATE subtarefas SET concluida = ? WHERE id = ?").use { stmt ->
             stmt.setInt(1, if (atual.concluida) 0 else 1)
@@ -793,7 +840,8 @@ class Repositorio(private val banco: Banco) {
         atual.copy(concluida = !atual.concluida)
     }
 
-    fun excluirSubtarefa(id: Long): Boolean = tx {
+    fun excluirSubtarefa(id: Long, usuarioId: Long? = null): Boolean = tx {
+        if (!pertenceAoUsuario(quadroIdDaSubtarefa(id), usuarioId)) return@tx false
         val cartaoId = cartaoIdDaSubtarefa(id) ?: return@tx false
         conn.prepareStatement("DELETE FROM subtarefas WHERE id = ?").use { stmt ->
             stmt.setLong(1, id)
@@ -861,8 +909,9 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun criarComentario(cartaoId: Long, texto: String): ComentarioResposta? {
+    fun criarComentario(cartaoId: Long, texto: String, usuarioId: Long? = null): ComentarioResposta? {
         if (colunaIdDoCartao(cartaoId) == null) return null
+        if (!pertenceAoUsuario(quadroIdDoCartao(cartaoId), usuarioId)) return null
         return tx {
             conn.prepareStatement(
                 "INSERT INTO comentarios (cartao_id, texto, created_at) VALUES (?, ?, ?)",
@@ -880,7 +929,8 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun excluirComentario(id: Long): Boolean = tx {
+    fun excluirComentario(id: Long, usuarioId: Long? = null): Boolean = tx {
+        if (!pertenceAoUsuario(quadroIdDoComentario(id), usuarioId)) return@tx false
         conn.prepareStatement("DELETE FROM comentarios WHERE id = ?").use { stmt ->
             stmt.setLong(1, id)
             stmt.executeUpdate() > 0
@@ -929,9 +979,11 @@ class Repositorio(private val banco: Banco) {
         cartaoId: Long,
         nome: String,
         tipoMime: String,
-        conteudo: ByteArray
+        conteudo: ByteArray,
+        usuarioId: Long? = null
     ): AnexoResposta? {
         if (colunaIdDoCartao(cartaoId) == null) return null
+        if (!pertenceAoUsuario(quadroIdDoCartao(cartaoId), usuarioId)) return null
         return tx {
             if (contarAnexos(cartaoId) >= Validacao.MAX_ANEXOS_POR_CARTAO) {
                 throw IllegalStateException(
@@ -975,7 +1027,8 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun excluirAnexo(id: Long): Boolean = tx {
+    fun excluirAnexo(id: Long, usuarioId: Long? = null): Boolean = tx {
+        if (!pertenceAoUsuario(quadroIdDoAnexo(id), usuarioId)) return@tx false
         conn.prepareStatement("DELETE FROM anexos WHERE id = ?").use { stmt ->
             stmt.setLong(1, id)
             stmt.executeUpdate() > 0

@@ -32,12 +32,12 @@ class FluxoTest {
     // ------------------------- Banco / migração -------------------------
 
     @Test
-    fun `migracao cria tabelas e marca user_version 5`() {
+    fun `migracao cria tabelas e marca user_version 6`() {
         assertTrue(banco.ping())
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("PRAGMA user_version").use { rs ->
                 assertTrue(rs.next())
-                assertEquals(5, rs.getInt(1))
+                assertEquals(6, rs.getInt(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -50,10 +50,10 @@ class FluxoTest {
             // mais a coluna de dono dos quadros.
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
-                    "AND name IN ('usuarios', 'sessoes', 'codigos_verificacao', 'oauth_states')"
+                    "AND name IN ('usuarios', 'sessoes', 'codigos_verificacao', 'oauth_states', 'tentativas_login')"
             ).use { rs ->
                 assertTrue(rs.next())
-                assertEquals(4, rs.getInt(1))
+                assertEquals(5, rs.getInt(1))
             }
             stmt.executeQuery("PRAGMA table_info(quadros)").use { rs ->
                 val colunas = mutableListOf<String>()
@@ -64,7 +64,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v1 para v5 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao v1 para v6 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v1-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -98,7 +98,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(5, rs.getInt(1))
+                        assertEquals(6, rs.getInt(1))
                     }
                 }
                 val lista = repoV3.listarQuadros()
@@ -114,7 +114,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v2 para v5 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao v2 para v6 cria tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v2-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -155,7 +155,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(5, rs.getInt(1))
+                        assertEquals(6, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -593,7 +593,7 @@ class FluxoTest {
     // ------------------------- Auth — migração v4 -------------------------
 
     @Test
-    fun `migracao v3 para v5 cria tabelas de auth e coluna usuario_id sem perder dados`() {
+    fun `migracao v3 para v6 cria tabelas de auth e coluna usuario_id sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v3-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -654,7 +654,7 @@ class FluxoTest {
                 bancoV4.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(5, rs.getInt(1))
+                        assertEquals(6, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -754,7 +754,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v4 para v5 cria oauth_states sem perder dados`() {
+    fun `migracao v4 para v6 cria oauth_states sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v4-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -826,7 +826,7 @@ class FluxoTest {
                 bancoV5.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(5, rs.getInt(1))
+                        assertEquals(6, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -980,7 +980,7 @@ class FluxoTest {
     // ------------------------- Auth — sessões e tokens -------------------------
 
     @Test
-    fun `token de sessao unico busca revoga e expira em 30 dias`() {
+    fun `token de sessao unico busca revoga e expira em 7 dias`() {
         val id = repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-boa-123"))!!
         val token1 = repoAuth.criarSessao(id)
         val token2 = repoAuth.criarSessao(id)

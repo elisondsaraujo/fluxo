@@ -16,7 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * SEM `access_type=offline`: ele faria o Google devolver um refresh
  * token, e o app nunca pediu nem usou esse refresh (a troca do código
  * só lê o `access_token` para o userinfo; a sessão do Fluxo é própria,
- * de 30 dias). Pedir um refresh sem usar é pedir um poder a mais sem
+ * de 7 dias). Pedir um refresh sem usar é pedir um poder a mais sem
  * necessidade — e um refresh vazado valeria até ser revogado.
  */
 object GoogleOAuth {

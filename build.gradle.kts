@@ -22,7 +22,7 @@ dependencies {
 
     implementation("org.xerial:sqlite-jdbc:3.54.1.0")
     // Banco externo na Vercel (Neon/Postgres via DATABASE_URL).
-    implementation("org.postgresql:postgresql:42.7.4")
+    implementation("org.postgresql:postgresql:42.7.12")
     implementation("org.slf4j:slf4j-simple:2.0.17")
 
     testImplementation(kotlin("test"))

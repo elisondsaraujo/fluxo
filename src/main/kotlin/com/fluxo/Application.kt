@@ -47,6 +47,18 @@ fun main() {
 }
 
 fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: RepositorioAuth) {
+    // Headers de segurança em TODAS as respostas (incluindo o
+    // index.html estático, as rotas /api/*, os erros do StatusPages e
+    // os redirects do OAuth): o interceptor roda na fase Call, antes
+    // do roteamento. Ver CabecalhosSeguranca.kt para o conteúdo de
+    // cada header e a justificativa da CSP. HSTS NÃO vai aqui: o edge
+    // da Vercel já o injeta em produção (verificado por curl).
+    intercept(ApplicationCallPipeline.Call) {
+        cabecalhosSeguranca().forEach { (nome, valor) ->
+            call.response.headers.append(nome, valor)
+        }
+        proceed()
+    }
     install(ContentNegotiation) {
         json(
             Json {
@@ -64,7 +76,11 @@ fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: Reposito
             call.respond(HttpStatusCode.BadRequest, ErroResposta("corpo inválido"))
         }
         exception<Throwable> { call, causa ->
-            System.err.println("ERRO: ${causa.message}")
+            // Só a classe da exceção vai para o log: a mensagem pode
+            // carregar valores do banco (o Postgres inclui o valor em
+            // unique violation — ex.: o e-mail do usuário) e vazar
+            // dados pessoais no log do servidor.
+            System.err.println("ERRO: ${causa::class.simpleName}")
             call.respond(HttpStatusCode.InternalServerError, ErroResposta("erro interno"))
         }
     }

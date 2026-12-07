@@ -1,0 +1,486 @@
+package com.fluxo
+
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import java.io.File
+import java.security.MessageDigest
+import java.sql.DriverManager
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Testes das correções de segurança (auditoria 2026-12-07, itens
+ * 1–16). Cobrem o que é testável em unidade; o comportamento nas
+ * rotas HTTP (headers nas respostas, 429 do rate limit, lockout no
+ * /login, trocar-senha/revogar-todas, anexo falsificado) é verificado
+ * no e2e (`fluxo-e2e.py`).
+ */
+class SegurancaTest {
+    private lateinit var banco: Banco
+    private lateinit var repo: Repositorio
+    private lateinit var repoAuth: RepositorioAuth
+
+    @BeforeEach
+    fun setup() {
+        banco = Banco(":memory:")
+        repo = Repositorio(banco)
+        repoAuth = RepositorioAuth(banco)
+    }
+
+    @AfterEach
+    fun fechar() {
+        banco.fechar()
+    }
+
+    // ------------------------- 1. Headers de segurança -------------------------
+
+    @Test
+    fun `csp tem todas as diretivas e nada de host externo`() {
+        val csp = diretivasCsp()
+        for (diretiva in listOf(
+            "default-src 'self'",
+            "script-src 'self' 'unsafe-inline'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self'",
+            "connect-src 'self'",
+            "font-src 'self'",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'"
+        )) {
+            assertTrue(csp.contains(diretiva), "falta: $diretiva")
+        }
+        assertFalse(csp.contains("unsplash"), "o Fluxo não usa Unsplash")
+        assertFalse(csp.contains("http"), "nenhum host externo na CSP")
+    }
+
+    @Test
+    fun `headers de seguranca cobrem os cinco sem hsts`() {
+        val headers = cabecalhosSeguranca()
+        assertEquals("nosniff", headers["X-Content-Type-Options"])
+        assertEquals("DENY", headers["X-Frame-Options"])
+        assertEquals("no-referrer", headers["Referrer-Policy"])
+        assertEquals(
+            "camera=(), microphone=(), geolocation=()",
+            headers["Permissions-Policy"]
+        )
+        assertTrue(headers.containsKey("Content-Security-Policy"))
+        // HSTS NÃO vai no interceptor: o edge da Vercel já o injeta
+        // em produção (verificado por curl) — duplicar seria errado.
+        assertFalse(headers.containsKey("Strict-Transport-Security"))
+    }
+
+    // ------------------------- 2. IP do cliente (XFF) -------------------------
+
+    @Test
+    fun `ipDeXff usa o ultimo valor da cadeia e ignora os forjaveis`() {
+        assertEquals("203.0.113.9", ipDeXff("1.2.3.4, 5.6.7.8, 203.0.113.9"))
+        assertEquals("203.0.113.9", ipDeXff("1.2.3.4,203.0.113.9"))
+        assertEquals("10.0.0.1", ipDeXff("10.0.0.1"))
+        assertNull(ipDeXff(null))
+        assertNull(ipDeXff(""))
+        assertNull(ipDeXff("   "))
+        assertEquals("203.0.113.9", ipDeXff("1.2.3.4, 203.0.113.9, "))
+    }
+
+    // ------------------------- 4. Bloqueio progressivo de login -------------------------
+
+    @Test
+    fun `lockout dispara em 5 10 e 20 falhas com duracoes progressivas`() {
+        val email = "vitima@exemplo.com"
+        assertNull(repoAuth.bloqueioLoginAte(email))
+        repeat(4) {
+            assertNull(repoAuth.registrarFalhaLogin(email))
+            assertNull(repoAuth.bloqueioLoginAte(email))
+        }
+        // 5ª falha → 5 min.
+        val ate5 = repoAuth.registrarFalhaLogin(email)!!
+        assertTrue(ate5 - System.currentTimeMillis() in 4 * 60_000..5 * 60_000)
+        assertEquals(ate5, repoAuth.bloqueioLoginAte(email))
+        assertEquals(5, repoAuth.buscarTentativaLogin(email)!!.falhas)
+        repeat(4) { repoAuth.registrarFalhaLogin(email) }
+        // 9ª falha ainda no patamar de 5 min.
+        assertTrue(repoAuth.bloqueioLoginAte(email)!! - System.currentTimeMillis() <= 5 * 60_000 + 5_000)
+        // 10ª falha → 15 min.
+        val ate10 = repoAuth.registrarFalhaLogin(email)!!
+        assertTrue(ate10 - System.currentTimeMillis() in 14 * 60_000..15 * 60_000)
+        repeat(9) { repoAuth.registrarFalhaLogin(email) }
+        // 20ª falha → 60 min.
+        val ate20 = repoAuth.registrarFalhaLogin(email)!!
+        assertTrue(ate20 - System.currentTimeMillis() in 59 * 60_000..60 * 60_000)
+        assertEquals(20, repoAuth.buscarTentativaLogin(email)!!.falhas)
+        // Acima de 20, cada erro renova os 60 min.
+        val ate21 = repoAuth.registrarFalhaLogin(email)!!
+        assertTrue(ate21 - System.currentTimeMillis() in 59 * 60_000..60 * 60_000)
+    }
+
+    @Test
+    fun `lockout libera apos expirar e sucesso zera o contador`() {
+        val email = "vitima@exemplo.com"
+        repeat(5) { repoAuth.registrarFalhaLogin(email) }
+        assertNotNull(repoAuth.bloqueioLoginAte(email))
+        // Expira o bloqueio no banco: a conta volta a poder tentar.
+        banco.conexao.prepareStatement(
+            "UPDATE tentativas_login SET bloqueado_ate = ?"
+        ).use { stmt ->
+            stmt.setLong(1, System.currentTimeMillis() - 1_000)
+            stmt.executeUpdate()
+        }
+        assertNull(repoAuth.bloqueioLoginAte(email))
+        // O contador continua (o próximo erro re-bloqueia): o sucesso zera.
+        assertEquals(5, repoAuth.buscarTentativaLogin(email)!!.falhas)
+        repoAuth.limparFalhasLogin(email)
+        assertNull(repoAuth.buscarTentativaLogin(email))
+        assertNull(repoAuth.bloqueioLoginAte(email))
+        // O bloqueio guarda só o hash do e-mail, nunca o e-mail.
+        repeat(5) { repoAuth.registrarFalhaLogin(email) }
+        val linha = repoAuth.buscarTentativaLogin(email)!!
+        assertEquals(Tokens.hash(email), linha.emailHash)
+        assertFalse(linha.emailHash.contains("@"))
+    }
+
+    // ------------------------- 5. Revogar todas exceto a atual -------------------------
+
+    @Test
+    fun `revogarSessoesExceto mantem a atual e mata as demais`() {
+        val id = repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val atual = repoAuth.criarSessao(id)
+        val outra1 = repoAuth.criarSessao(id)
+        val outra2 = repoAuth.criarSessao(id)
+        val outroUsuario = repoAuth.criarUsuarioEmail("bob@exemplo.com", Senhas.hash("senha-boa-456"))!!
+        val alheia = repoAuth.criarSessao(outroUsuario)
+        assertEquals(2, repoAuth.revogarSessoesExceto(id, atual))
+        assertNotNull(repoAuth.buscarSessao(atual))
+        assertNull(repoAuth.buscarSessao(outra1))
+        assertNull(repoAuth.buscarSessao(outra2))
+        // Sessão de outro usuário não é tocada.
+        assertNotNull(repoAuth.buscarSessao(alheia))
+        assertEquals(0, repoAuth.revogarSessoesExceto(id, atual))
+    }
+
+    // ------------------------- 6. Migração v6 -------------------------
+
+    @Test
+    fun `migracao v5 para v6 cria tentativas_login e salt sem perder dados`() {
+        val arquivo = File.createTempFile("fluxo-v5-", ".db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        "CREATE TABLE quadros (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "nome TEXT NOT NULL, cor TEXT NOT NULL DEFAULT '#0079bf', " +
+                            "arquivado INTEGER NOT NULL DEFAULT 0, usuario_id INTEGER, " +
+                            "created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE colunas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "quadro_id INTEGER NOT NULL REFERENCES quadros(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE cartoes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "coluna_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', " +
+                            "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE subtarefas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, concluida INTEGER NOT NULL DEFAULT 0, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE comentarios (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "texto TEXT NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE anexos (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, tipo_mime TEXT NOT NULL DEFAULT 'application/octet-stream', " +
+                            "tamanho INTEGER NOT NULL, conteudo BLOB NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "email TEXT NOT NULL UNIQUE, nome TEXT, senha_hash TEXT, " +
+                            "provider TEXT NOT NULL DEFAULT 'email', provider_id TEXT, " +
+                            "email_verificado INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, " +
+                            "UNIQUE(provider, provider_id))"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE sessoes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, " +
+                            "token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, " +
+                            "expira_em INTEGER NOT NULL)"
+                    )
+                    // Tabela v5 SEM a coluna salt (formato antigo).
+                    stmt.executeUpdate(
+                        "CREATE TABLE codigos_verificacao (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "email TEXT NOT NULL, codigo_hash TEXT NOT NULL, " +
+                            "tentativas INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, " +
+                            "expira_em INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE oauth_states (state_hash TEXT PRIMARY KEY, criado_em INTEGER NOT NULL)"
+                    )
+                    // Código legado vivo (hash sem salt, expira em 10 min).
+                    val agora = System.currentTimeMillis()
+                    val hashLegado = MessageDigest.getInstance("SHA-256")
+                        .digest("123456".toByteArray(Charsets.UTF_8))
+                        .joinToString("") { "%02x".format(it) }
+                    stmt.executeUpdate(
+                        "INSERT INTO codigos_verificacao (email, codigo_hash, tentativas, created_at, expira_em) " +
+                            "VALUES ('legado@exemplo.com', '$hashLegado', 0, $agora, ${agora + 10 * 60_000})"
+                    )
+                    stmt.executeUpdate("PRAGMA user_version = 5")
+                }
+            }
+            val bancoV6 = Banco(arquivo.absolutePath)
+            try {
+                val repoAuthV6 = RepositorioAuth(bancoV6)
+                bancoV6.conexao.createStatement().use { stmt ->
+                    stmt.executeQuery("PRAGMA user_version").use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(6, rs.getInt(1))
+                    }
+                    stmt.executeQuery(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tentativas_login'"
+                    ).use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(1, rs.getInt(1))
+                    }
+                    stmt.executeQuery("PRAGMA table_info(codigos_verificacao)").use { rs ->
+                        val colunas = mutableListOf<String>()
+                        while (rs.next()) colunas += rs.getString("name")
+                        assertTrue(colunas.contains("salt"))
+                    }
+                }
+                // O código legado (salt NULL) continua válido pelo hash
+                // sem salt até expirar — a migração não invalida nada.
+                assertTrue(repoAuthV6.validarCodigo("legado@exemplo.com", "123456"))
+            } finally {
+                bancoV6.fechar()
+            }
+        } finally {
+            arquivo.delete()
+        }
+    }
+
+    // ------------------------- 7. Hash do código com salt -------------------------
+
+    @Test
+    fun `codigo salvo tem salt e o hash antigo nao reverte o codigo novo`() {
+        val email = "ana@exemplo.com"
+        val codigo = repoAuth.salvarCodigo(email)
+        val salvo = repoAuth.buscarCodigo(email)!!
+        assertNotNull(salvo.salt)
+        assertTrue(salvo.salt!!.length == 32)
+        // O hash guardado NÃO é o SHA-256 puro do código: um dicionário
+        // de 900 mil valores não reverte o código novo.
+        val hashSemSalt = MessageDigest.getInstance("SHA-256")
+            .digest(codigo.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        assertFalse(salvo.codigoHash == hashSemSalt)
+        assertEquals(Codigos.hash(codigo, salvo.salt), salvo.codigoHash)
+        // E o código continua validando normalmente.
+        assertTrue(repoAuth.validarCodigo(email, codigo))
+        // Dois códigos para o mesmo e-mail (em sequência) têm salts
+        // diferentes — cada código exige o seu próprio dicionário.
+        val codigo2 = repoAuth.salvarCodigo(email)
+        val salvo2 = repoAuth.buscarCodigo(email)!!
+        assertFalse(salvo2.salt == salvo.salt)
+        assertTrue(repoAuth.validarCodigo(email, codigo2))
+    }
+
+    // ------------------------- 8. Sessão de 7 dias -------------------------
+
+    @Test
+    fun `sessao dura 7 dias e nao 30`() {
+        assertEquals(7L * 24 * 60 * 60 * 1000, RepositorioAuth.DURACAO_SESSAO_MS)
+        val id = repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val antes = System.currentTimeMillis()
+        val token = repoAuth.criarSessao(id)
+        val sessao = repoAuth.buscarSessao(token)!!
+        assertTrue(sessao.expiraEm - sessao.createdAt == 7L * 24 * 60 * 60 * 1000)
+        assertTrue(sessao.expiraEm - antes in 7L * 24 * 60 * 60 * 1000 - 5_000..7L * 24 * 60 * 60 * 1000)
+    }
+
+    // ------------------------- 9. Consumo atômico do código -------------------------
+
+    @Test
+    fun `consumo atomico do codigo vale uma vez so`() {
+        val email = "ana@exemplo.com"
+        val codigo = repoAuth.salvarCodigo(email)
+        assertTrue(repoAuth.consumirCodigoAtomico(email, codigo))
+        // Segundo uso (paralelo ou replay) falha: a linha já sumiu.
+        assertFalse(repoAuth.consumirCodigoAtomico(email, codigo))
+        assertNull(repoAuth.buscarCodigo(email))
+    }
+
+    @Test
+    fun `consumo atomico com codigo errado incrementa tentativas sem consumir`() {
+        val email = "ana@exemplo.com"
+        val codigo = repoAuth.salvarCodigo(email)
+        assertFalse(repoAuth.consumirCodigoAtomico(email, "000000"))
+        assertEquals(1, repoAuth.buscarCodigo(email)!!.tentativas)
+        assertTrue(repoAuth.consumirCodigoAtomico(email, codigo))
+        // Após 5 erros, nem o código certo passa.
+        val codigo2 = repoAuth.salvarCodigo(email)
+        repeat(5) { assertFalse(repoAuth.consumirCodigoAtomico(email, "000000")) }
+        assertFalse(repoAuth.consumirCodigoAtomico(email, codigo2))
+    }
+
+    // ------------------------- 11. Autorização dentro do repositório -------------------------
+
+    private fun hierarquiaDeTeste(usuarioId: Long): Map<String, Long> {
+        val quadro = repo.criarQuadroPara(usuarioId, "Quadro A", "branco", "#0079bf")
+        val coluna = quadro.colunas[0]
+        val cartao = repo.criarCartao(coluna.id, "Tarefa", "", "media", null)!!
+        val sub = repo.criarSubtarefa(cartao.id, "Passo")!!
+        val com = repo.criarComentario(cartao.id, "Oi")!!
+        val anexo = repo.criarAnexo(cartao.id, "guia.txt", "text/plain", "texto".toByteArray())!!
+        return mapOf(
+            "quadro" to quadro.id, "coluna" to coluna.id, "cartao" to cartao.id,
+            "subtarefa" to sub.id, "comentario" to com.id, "anexo" to anexo.id
+        )
+    }
+
+    @Test
+    fun `usuario B nao escreve em nada de A nem pelo repositorio`() {
+        val idA = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val idB = repoAuth.criarUsuarioEmail("b@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val ids = hierarquiaDeTeste(idA)
+        // Cada escrita com o id de B falha — sem tocar nos dados de A.
+        assertFalse(repo.renomearQuadro(ids["quadro"]!!, "Roubado", null, null, idB))
+        assertFalse(repo.excluirQuadro(ids["quadro"]!!, idB))
+        assertNull(repo.criarColuna(ids["quadro"]!!, "Coluna B", idB))
+        assertFalse(repo.editarColuna(ids["coluna"]!!, "Roubada", null, idB))
+        assertFalse(repo.excluirColuna(ids["coluna"]!!, idB))
+        assertNull(repo.criarCartao(ids["coluna"]!!, "Cartão B", "", "media", null, idB))
+        assertFalse(repo.editarCartao(ids["cartao"]!!, "Roubado", null, null, null, false, idB))
+        assertFalse(repo.excluirCartao(ids["cartao"]!!, idB))
+        assertNull(repo.moverCartao(ids["cartao"]!!, ids["coluna"]!!, 0, idB))
+        assertNull(repo.criarSubtarefa(ids["cartao"]!!, "Sub B", idB))
+        assertFalse(repo.editarSubtarefa(ids["subtarefa"]!!, "Roubada", null, null, idB))
+        assertNull(repo.alternarSubtarefa(ids["subtarefa"]!!, idB))
+        assertFalse(repo.excluirSubtarefa(ids["subtarefa"]!!, idB))
+        assertNull(repo.criarComentario(ids["cartao"]!!, "Comentário B", idB))
+        assertFalse(repo.excluirComentario(ids["comentario"]!!, idB))
+        assertNull(repo.criarAnexo(ids["cartao"]!!, "b.txt", "text/plain", "x".toByteArray(), idB))
+        assertFalse(repo.excluirAnexo(ids["anexo"]!!, idB))
+        // Nada de A mudou.
+        val quadro = repo.buscarQuadroPara(ids["quadro"]!!, idA)!!
+        assertEquals("Quadro A", quadro.nome)
+        assertEquals(1, quadro.colunas[0].cartoes.size)
+        assertEquals("Tarefa", quadro.colunas[0].cartoes[0].titulo)
+        assertEquals(1, repo.listarSubtarefas(ids["cartao"]!!)!!.size)
+        assertEquals(1, repo.listarComentarios(ids["cartao"]!!)!!.size)
+        assertEquals(1, repo.listarAnexos(ids["cartao"]!!)!!.size)
+    }
+
+    @Test
+    fun `usuario A continua escrevendo no que e dele com usuarioId`() {
+        val idA = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val ids = hierarquiaDeTeste(idA)
+        assertTrue(repo.renomearQuadro(ids["quadro"]!!, "Quadro A2", null, null, idA))
+        assertNotNull(repo.criarColuna(ids["quadro"]!!, "Extra", idA))
+        assertTrue(repo.editarColuna(ids["coluna"]!!, "A fazer!", null, idA))
+        assertNotNull(repo.criarCartao(ids["coluna"]!!, "Outro", "", "media", null, idA))
+        assertTrue(repo.editarCartao(ids["cartao"]!!, "Tarefa 2", null, null, null, false, idA))
+        assertNotNull(repo.moverCartao(ids["cartao"]!!, ids["coluna"]!!, 0, idA))
+        assertNotNull(repo.criarSubtarefa(ids["cartao"]!!, "Passo 2", idA))
+        assertTrue(repo.editarSubtarefa(ids["subtarefa"]!!, "Passo 2", null, null, idA))
+        assertNotNull(repo.alternarSubtarefa(ids["subtarefa"]!!, idA))
+        assertNotNull(repo.criarComentario(ids["cartao"]!!, "Mais um", idA))
+        assertNotNull(repo.criarAnexo(ids["cartao"]!!, "outro.txt", "text/plain", "y".toByteArray(), idA))
+        assertTrue(repo.excluirComentario(ids["comentario"]!!, idA))
+        assertTrue(repo.excluirAnexo(ids["anexo"]!!, idA))
+        assertTrue(repo.excluirSubtarefa(ids["subtarefa"]!!, idA))
+        assertTrue(repo.excluirCartao(ids["cartao"]!!, idA))
+        assertTrue(repo.excluirColuna(ids["coluna"]!!, idA))
+        assertTrue(repo.excluirQuadro(ids["quadro"]!!, idA))
+    }
+
+    // ------------------------- 12. Anexos — magic bytes -------------------------
+
+    @Test
+    fun `detectarTipo reconhece os tipos da allowlist pelos bytes`() {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
+        assertEquals("image/png", Anexos.detectarTipo(png, "foto.png"))
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2)
+        assertEquals("image/jpeg", Anexos.detectarTipo(jpeg, "foto.jpg"))
+        assertEquals("image/gif", Anexos.detectarTipo("GIF89aXXXX".toByteArray(), "anim.gif"))
+        assertEquals("image/gif", Anexos.detectarTipo("GIF87aXXXX".toByteArray(), "anim.gif"))
+        val webp = "RIFF".toByteArray() + byteArrayOf(0, 0, 0, 0) + "WEBP".toByteArray() + byteArrayOf(1, 2)
+        assertEquals("image/webp", Anexos.detectarTipo(webp, "foto.webp"))
+        assertEquals("application/pdf", Anexos.detectarTipo("%PDF-1.7 resto".toByteArray(), "doc.pdf"))
+        val zip = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3)
+        assertEquals("application/zip", Anexos.detectarTipo(zip, "arq.zip"))
+        assertEquals(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Anexos.detectarTipo(zip, "planilha.xlsx")
+        )
+        assertEquals("text/plain", Anexos.detectarTipo("conteudo do guia".toByteArray(), "guia.txt"))
+        assertEquals("text/markdown", Anexos.detectarTipo("# titulo".toByteArray(), "nota.md"))
+        assertEquals("text/csv", Anexos.detectarTipo("a;b;c\n1;2;3".toByteArray(), "dados.csv"))
+        assertEquals("application/json", Anexos.detectarTipo("{\"a\": 1}".toByteArray(), "dados.json"))
+    }
+
+    @Test
+    fun `detectarTipo recusa conteudo falsificado ou fora da allowlist`() {
+        // HTML disfarçado de PNG (o ataque do item 12).
+        val html = "<html><script>alert(1)</script></html>".toByteArray()
+        assertNull(Anexos.detectarTipo(html, "foto.png"))
+        assertNull(Anexos.detectarTipo(html, "pagina.html"))
+        // PNG com extensão .html também é recusado? Não — o tipo vem
+        // dos bytes: PNG de verdade é image/png qualquer que seja a
+        // extensão. O que é recusado é conteúdo que não casa.
+        // ZIP com extensão não permitida.
+        val zip = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3)
+        assertNull(Anexos.detectarTipo(zip, "arq.html"))
+        assertNull(Anexos.detectarTipo(zip, "arq.exe"))
+        assertNull(Anexos.detectarTipo(zip, "arq"))
+        // Texto com bytes inválidos em UTF-8 não é texto.
+        assertNull(Anexos.detectarTipo(byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0x41), "guia.txt"))
+        // Texto com byte NUL (binário disfarçado).
+        assertNull(Anexos.detectarTipo("texto\u0000binario".toByteArray(), "guia.txt"))
+        // SVG (XML com script) não está na allowlist.
+        assertNull(Anexos.detectarTipo("<svg onload=alert(1)>".toByteArray(), "img.svg"))
+        // Executável / Office antigo (OLE) não está na allowlist.
+        assertNull(Anexos.detectarTipo(byteArrayOf(0x4D, 0x5A, 0x90.toByte(), 0x00), "prog.exe"))
+        assertNull(Anexos.detectarTipo(byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte()), "doc.doc"))
+        // Arquivo vazio não casa com nada.
+        assertNull(Anexos.detectarTipo(ByteArray(0), "vazio.txt"))
+    }
+
+    @Test
+    fun `download serve octet-stream fora da allowlist`() {
+        assertEquals("image/png", Anexos.mimeParaDownload("image/png"))
+        assertEquals("text/plain", Anexos.mimeParaDownload("text/plain"))
+        // MIME gravado pelo cliente antes da v6 (arbitrário).
+        assertEquals("application/octet-stream", Anexos.mimeParaDownload("text/html"))
+        assertEquals("application/octet-stream", Anexos.mimeParaDownload("application/x-msdownload"))
+        assertEquals("application/octet-stream", Anexos.mimeParaDownload("image/svg+xml"))
+        assertEquals("application/octet-stream", Anexos.mimeParaDownload(""))
+    }
+
+    // ------------------------- 14. Piso de iterações -------------------------
+
+    @Test
+    fun `senha com menos de 100 mil iteracoes nao valida`() {
+        val fraco = Senhas.hash("senha-boa-123", 50_000)
+        assertEquals(50_000, Senhas.iteracoesDe(fraco))
+        assertFalse(Senhas.verificar("senha-boa-123", fraco))
+        val noPiso = Senhas.hash("senha-boa-123", 100_000)
+        assertTrue(Senhas.verificar("senha-boa-123", noPiso))
+        assertFalse(Senhas.verificar("senha-errada-123", noPiso))
+        // O hash padrão (600 mil) continua validando.
+        assertTrue(Senhas.verificar("senha-boa-123", Senhas.hash("senha-boa-123")))
+    }
+}

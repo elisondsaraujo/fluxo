@@ -52,11 +52,24 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   da sessão (do Google ou informado no cadastro; sem nome, usa o
   prefixo do e-mail) com as iniciais no avatar — nunca um nome fixo.
   O menu do perfil (chevron) mostra o e-mail da sessão e o Sair.
-  Senhas em PBKDF2-HMAC-SHA256 com 600.000 iterações; sessões só com
-  hash SHA-256 do token (30 dias); códigos só com hash (10 min,
-  máx. 5 tentativas, reenvio após 60 s). Rate limit: 10 tentativas
-  por IP+e-mail em 15 min + agregado 200/IP/15 min nas rotas de
-  auth. Sem as credenciais do Google, o botão fica desabilitado
+  Senhas em PBKDF2-HMAC-SHA256 com 600.000 iterações (hashes com menos
+  de 100.000 iterações são recusados); sessões só com hash SHA-256 do
+  token (7 dias); códigos só com hash SHA-256(salt + código), salt
+  aleatório por código (10 min, máx. 5 tentativas, reenvio após 60 s,
+  consumo atômico — o segundo uso paralelo do mesmo código falha).
+  Bloqueio progressivo de login: 5/10/20 falhas → 5/15/60 min por
+  e-mail (DB-backed; o login com Google continua funcionando como
+  saída — o bloqueio por e-mail permite travar a conta alheia).
+  Trocar a senha (painel Configurações) revoga todas as sessões;
+  "Encerrar outras sessões" revoga todas exceto a atual. Rate limit:
+  10 tentativas por IP+e-mail em 15 min + agregado 200/IP/15 min nas
+  rotas de auth (o callback do Google também é limitado) e 300/usuário
+  + 200/IP em 15 min nas rotas de escrita (GETs não são limitados).
+  Headers de segurança (CSP, nosniff, DENY, no-referrer,
+  Permissions-Policy) em todas as respostas — o HSTS vem do edge da
+  Vercel, não do app. Anexos têm o tipo derivado por magic bytes
+  (allowlist) e o download serve `application/octet-stream` fora dela.
+  Sem as credenciais do Google, o botão fica desabilitado
   (`/api/auth/google` → 501); sem a chave do Resend, `email: false`
   e as rotas que precisam enviar retornam 502. O código de
   verificação nunca vai para o log.
@@ -218,6 +231,8 @@ outra conta, 404.
 | `POST` | `/api/auth/login` | `{email, senha}` — só com e-mail verificado; login de não-verificada **não** reenvia código (403 orientando o botão de reenvio) |
 | `POST` | `/api/auth/reenviar-codigo` | Reenvia o código: `{email}` — intervalo mínimo de 60 s (429 antes disso) |
 | `POST` | `/api/auth/logout` | Revoga a sessão atual |
+| `POST` | `/api/auth/trocar-senha` | `{senhaAtual, novaSenha}` — exige a senha atual; revoga TODAS as sessões, inclusive a atual (o frontend volta ao login). Contas Google (sem senha) → 400. |
+| `POST` | `/api/auth/revogar-todas` | Revoga todas as sessões exceto a atual ("encerrar outras sessões"). |
 | `GET` | `/api/auth/eu` | `{id, email, nome, provider, emailVerificado}` da sessão |
 | `POST` | `/api/auth/esqueci-senha` | `{email}` — sempre 200 genérico (não revela se a conta existe) |
 | `POST` | `/api/auth/redefinir-senha` | `{email, codigo, novaSenha}` — reusa `codigos_verificacao` (um código por e-mail: redefinir invalida o código de cadastro e vice-versa) e marca o e-mail como verificado; revoga todas as sessões |
@@ -301,15 +316,18 @@ gradle test
 > CI antes de considerar um deploy validado — nesta VM a verificação
 > usa `kotlinc` + JUnit Console (ver `~/workspace/fluxo-scripts/`).
 
-Verificação local feita aqui: **78/78 testes** (SQLite + Postgres via
-H2 em modo PostgreSQL), **e2e 96/96** no SQLite (servidor no ar, auth
+Verificação local feita aqui: **105/105 testes** (SQLite + Postgres via
+H2 em modo PostgreSQL), **e2e 176/176** no SQLite (servidor no ar, auth
 completa com código carimbado no banco de teste, isolamento por
 usuário, tarefas com subtarefas/comentários/anexos, arquivamento e
-duplicação, persistência após reiniciar, páginas legais públicas) + **e2e 36/36** no caminho
+duplicação, persistência após reiniciar, páginas legais públicas,
+headers de segurança, bloqueio progressivo de login, trocar-senha e
+revogar-todas, consumo atômico do código, rate limit de escrita e do
+callback, anexos por magic bytes) + **e2e 43/43** no caminho
 Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo
-PostgreSQL) + **teste de frontend 13/13** em jsdom (páginas legais e
-rodapé do login com os links — `~/workspace/fluxo-scripts/fluxo-domtest/`,
-recriado depois que o teste anterior se perdeu com o `/tmp`).
+PostgreSQL) + **teste de frontend 32/32** em jsdom (páginas legais e
+rodapé do login com os links, tema, app escondido e a UI de trocar
+senha/encerrar outras sessões — `~/workspace/fluxo-scripts/fluxo-domtest/`).
 
 > Não verificado localmente: o fluxo real do Google e do Resend (sem
 > credenciais nesta VM), a conexão real com o Neon (o caminho
@@ -326,3 +344,21 @@ recriado depois que o teste anterior se perdeu com o `/tmp`).
   individual com uma conta só).
 - Arquivar cartões em vez de excluir.
 - Lembretes com data/hora (hoje o sino só cobre prazo vencido/hoje).
+
+## Pendências de segurança (para decisão — não entram nesta rodada)
+
+Auditoria de 2026-12-07 (branch `muse-fluxo-seguranca-2026-12-07`):
+
+- **MFA/2FA, captcha e WAF** — não implementados; aguardam decisão.
+- **Token em cookie HttpOnly** — o token de sessão continua em
+  `localStorage`; a sessão foi encurtada para 7 dias como paliativo.
+  Migrar para cookie HttpOnly exige reescrever o frontend.
+- **Paginação/N+1** — débito conhecido, não corrigido.
+- **Rate limit distribuído** — o `RateLimit` é em memória: zera no
+  restart e não vale entre instâncias (na Vercel, cada container tem
+  o seu). Migrar para Redis/Postgres quando o volume justificar.
+- **pgjdbc 42.7.15** — o bump desta rodada foi para 42.7.12 (corrige
+  CVE-2025-49146, CVE-2026-42198 e CVE-2026-54291); a 42.7.15 corrige
+  mais CVEs (CVE-2026-134841–134848, CVE-2026-107313, CVE-2026-107315)
+  e pode ser o próximo bump.
+- **Ktor 3.6.2** — sem urgência; a versão 3.6.1 continua.

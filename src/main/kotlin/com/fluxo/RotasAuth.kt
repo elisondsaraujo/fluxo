@@ -12,7 +12,9 @@ import java.sql.SQLException
  * Autenticação do Fluxo — mesmo desenho do app irmão Vendi.
  *
  * - E-mail + senha com código de 6 dígitos (Resend), login só com
- *   e-mail verificado; sessões de 30 dias (só o hash do token no banco).
+ *   e-mail verificado; sessões de 7 dias (só o hash do token no banco);
+ *   bloqueio progressivo de login por e-mail (5/10/20 falhas → 5/15/60
+ *   min, DB-backed — ver [RepositorioAuth.LIMIARES_BLOQUEIO_LOGIN]).
  * - Google: authorization code flow com `state` anti-CSRF em cookie
  *   HttpOnly; sem credenciais, 501 e o botão desabilitado no frontend.
  * - Todas as respostas de erro de enumeração são genéricas de propósito:
@@ -54,12 +56,19 @@ internal suspend fun ApplicationCall.exigirAuth(repoAuth: RepositorioAuth): Long
     return sessao.usuarioId
 }
 
-/** IP do cliente: primeiro do X-Forwarded-For (proxy da Vercel) ou o IP da conexão. */
-internal fun ApplicationCall.ipCliente(): String {
-    val xff = request.headers["X-Forwarded-For"]
-        ?.split(",")?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-    return xff ?: request.local.remoteHost
-}
+/**
+ * IP do cliente: o ÚLTIMO valor do X-Forwarded-For, ou o IP da
+ * conexão quando não há o header. A Vercel ANEXA o IP real no fim da
+ * cadeia — os valores do início são forjáveis pelo cliente (qualquer
+ * um manda `X-Forwarded-For: 1.2.3.4` e furtaria o balde de rate limit
+ * de outro IP). Só o último, anexado pelo proxy confiável, vale.
+ */
+internal fun ApplicationCall.ipCliente(): String =
+    ipDeXff(request.headers["X-Forwarded-For"]) ?: request.local.remoteHost
+
+/** Último IP da cadeia X-Forwarded-For (função pura, testável). */
+fun ipDeXff(xff: String?): String? =
+    xff?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.lastOrNull()
 
 /** URL base pública do app — usada no redirect do Google. */
 fun baseUrl(): String =
@@ -157,19 +166,20 @@ private suspend fun gerarEEnviarCodigoRedefinicao(repoAuth: RepositorioAuth, ema
 }
 
 /**
- * Re-registro de um cadastro pendente: grava o hash da senha NOVA
- * (contra pré-sequestro: quem registrou primeiro não fica dono do
- * e-mail alheio) e reenvia o código, respeitando os 60 s — em silêncio,
- * porque a resposta do /registrar é genérica de propósito.
+ * Re-registro de um cadastro pendente: NÃO sobrescreve a senha (a
+ * versão anterior gravava a senha nova sem autenticação — qualquer um
+ * podia travar o cadastro alheio trocando a senha dele, um DoS no
+ * cadastro). Só reenvia o código, respeitando os 60 s — em silêncio,
+ * porque a resposta do /registrar é genérica de propósito. Quem
+ * quiser trocar a senha de uma conta pendente usa /redefinir-senha
+ * com o código válido.
  */
 private suspend fun registrarContaExistente(
     repoAuth: RepositorioAuth,
     email: String,
-    senha: String,
     existente: Usuario
 ) {
     if (existente.provider != "email" || existente.emailVerificado) return
-    repoAuth.atualizarSenhaERevogarSessoes(existente.id, hashSenhaEmIO(senha))
     val codigoSalvo = repoAuth.buscarCodigo(email)
     if (!repoAuth.podeReenviarCodigo(codigoSalvo)) return
     val resultado = gerarEEnviarCodigo(repoAuth, email)
@@ -233,7 +243,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                     // A resposta é a genérica de 201: nada aqui revela
                     // se a conta existe, se está pendente ou qual o
                     // método de login.
-                    registrarContaExistente(repoAuth, email, req.senha, existente)
+                    registrarContaExistente(repoAuth, email, existente)
                     call.respond(
                         HttpStatusCode.Created,
                         MensagemResposta(ok = true, mensagem = REGISTRAR_GENERICO_MSG)
@@ -247,7 +257,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                     // na checagem acima e o INSERT bateu no UNIQUE.
                     val aposCorrida = repoAuth.buscarUsuarioPorEmail(email)
                     if (aposCorrida == null) throw e
-                    registrarContaExistente(repoAuth, email, req.senha, aposCorrida)
+                    registrarContaExistente(repoAuth, email, aposCorrida)
                     call.respond(
                         HttpStatusCode.Created,
                         MensagemResposta(ok = true, mensagem = REGISTRAR_GENERICO_MSG)
@@ -257,7 +267,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                 if (id == null) {
                     // Já existia (corrida sem exceção): mesmo ramo.
                     val apos = repoAuth.buscarUsuarioPorEmail(email)!!
-                    registrarContaExistente(repoAuth, email, req.senha, apos)
+                    registrarContaExistente(repoAuth, email, apos)
                     call.respond(
                         HttpStatusCode.Created,
                         MensagemResposta(ok = true, mensagem = REGISTRAR_GENERICO_MSG)
@@ -293,11 +303,13 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                 // e-mail existe, se o código expirou ou se acabou as tentativas.
                 val generico = "Código inválido ou expirado."
                 val usuario = repoAuth.buscarUsuarioPorEmail(email)
-                if (usuario == null || !emIO { repoAuth.validarCodigo(email, req.codigo) }) {
+                // Consumo ATÔMICO (validar + apagar numa só operação):
+                // duas requisições paralelas com o mesmo código não
+                // passam as duas — a segunda encontra a linha apagada.
+                if (usuario == null || !emIO { repoAuth.consumirCodigoAtomico(email, req.codigo) }) {
                     return@post call.respond(HttpStatusCode.BadRequest, ErroResposta(generico))
                 }
                 repoAuth.marcarEmailVerificado(usuario.id)
-                repoAuth.consumirCodigo(email)
                 val token = repoAuth.criarSessao(usuario.id)
                 repoAuth.adotarOrfaos(usuario.id)
                 repoAuth.expurgarExpirados()
@@ -315,9 +327,22 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                 }
                 val email = req.email.trim().lowercase()
                 if (!call.limitarAuth(email)) return@post
+                // Bloqueio progressivo de login (DB-backed): 5/10/20
+                // falhas → 5/15/60 min. Resposta 429 genérica, sem
+                // revelar se a conta existe nem quanto falta.
+                // ATENÇÃO — DoS de conta: um atacante pode travar a
+                // conta da vítima com 5 senhas erradas; o login com
+                // Google continua funcionando como saída.
+                if (repoAuth.bloqueioLoginAte(email) != null) {
+                    return@post call.respond(
+                        HttpStatusCode.TooManyRequests,
+                        ErroResposta("Muitas tentativas. Aguarde alguns minutos e tente novamente.")
+                    )
+                }
                 val generico401 = "E-mail ou senha inválidos."
                 if (!Senhas.aceitaNoLogin(req.senha)) {
                     hashFalsoEmIO(req.senha)
+                    repoAuth.registrarFalhaLogin(email)
                     return@post call.respond(
                         HttpStatusCode.Unauthorized, ErroResposta(generico401)
                     )
@@ -326,6 +351,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                 val hash = usuario?.senhaHash
                 if (usuario == null || hash == null || !verificarSenhaEmIO(req.senha, hash)) {
                     hashFalsoEmIO(req.senha)
+                    repoAuth.registrarFalhaLogin(email)
                     return@post call.respond(
                         HttpStatusCode.Unauthorized, ErroResposta(generico401)
                     )
@@ -338,6 +364,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                         ErroResposta("Confirme seu e-mail antes de entrar. Use o botão \"Reenviar código\" na tela de verificação.")
                     )
                 }
+                repoAuth.limparFalhasLogin(email)
                 val token = repoAuth.criarSessao(usuario.id)
                 repoAuth.adotarOrfaos(usuario.id)
                 repoAuth.expurgarExpirados()
@@ -440,11 +467,10 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                 }
                 val usuario = repoAuth.buscarUsuarioPorEmail(email)
                 if (usuario == null || usuario.provider != "email" ||
-                    !emIO { repoAuth.validarCodigo(email, req.codigo) }
+                    !emIO { repoAuth.consumirCodigoAtomico(email, req.codigo) }
                 ) {
                     return@post call.respond(HttpStatusCode.BadRequest, ErroResposta(generico))
                 }
-                repoAuth.consumirCodigo(email)
                 repoAuth.atualizarSenhaERevogarSessoes(usuario.id, hashSenhaEmIO(req.novaSenha))
                 // O código prova a posse do e-mail: se a conta ainda
                 // estava pendente, a redefinição a verifica junto.
@@ -459,6 +485,76 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                 val token = call.tokenBearer()
                 if (token != null) repoAuth.revogarSessao(token)
                 call.respond(HttpStatusCode.NoContent)
+            }
+
+            /**
+             * Troca a senha da conta logada. Exige a senha atual (quem
+             * roubou só o token não troca a senha) e revoga TODAS as
+             * sessões — inclusive a atual, que morre junto: o frontend
+             * volta para a tela de login após a troca. Contas Google
+             * (sem senha) não têm o que trocar: 400.
+             */
+            post("/trocar-senha") {
+                val usuarioId = call.exigirAuth(repoAuth) ?: return@post
+                val req = try {
+                    call.receive<TrocarSenhaRequest>()
+                } catch (_: SerializationException) {
+                    return@post call.respond(
+                        HttpStatusCode.BadRequest, ErroResposta("corpo inválido")
+                    )
+                }
+                val erroSenha = Senhas.erroTamanhoCadastro(req.novaSenha)
+                if (erroSenha != null) {
+                    return@post call.respond(HttpStatusCode.BadRequest, ErroResposta(erroSenha))
+                }
+                val usuario = repoAuth.buscarUsuarioPorId(usuarioId)
+                    ?: return@post call.respond(
+                        HttpStatusCode.Unauthorized, ErroResposta("Faça login para continuar.")
+                    )
+                val hash = usuario.senhaHash
+                if (hash == null) {
+                    return@post call.respond(
+                        HttpStatusCode.BadRequest,
+                        ErroResposta("Sua conta entra com o Google e não tem senha para trocar.")
+                    )
+                }
+                if (!verificarSenhaEmIO(req.senhaAtual, hash)) {
+                    // 400, não 401: o api() do frontend trata qualquer
+                    // 401 como sessão expirada e deslogaria o usuário —
+                    // aqui a sessão está válida, só a senha atual está
+                    // errada.
+                    return@post call.respond(
+                        HttpStatusCode.BadRequest, ErroResposta("Senha atual incorreta.")
+                    )
+                }
+                repoAuth.atualizarSenhaERevogarSessoes(usuarioId, hashSenhaEmIO(req.novaSenha))
+                repoAuth.limparFalhasLogin(usuario.email)
+                call.respond(
+                    HttpStatusCode.OK,
+                    MensagemResposta(ok = true, mensagem = "Senha alterada. Entre novamente com a senha nova.")
+                )
+            }
+
+            /**
+             * Revoga todas as sessões do usuário EXCETO a atual (a que
+             * chamou a rota): "encerrar outras sessões" do painel de
+             * configurações. Devolve quantas foram revogadas.
+             */
+            post("/revogar-todas") {
+                val usuarioId = call.exigirAuth(repoAuth) ?: return@post
+                val token = call.tokenBearer()
+                    ?: return@post call.respond(
+                        HttpStatusCode.Unauthorized, ErroResposta("Faça login para continuar.")
+                    )
+                val revogadas = repoAuth.revogarSessoesExceto(usuarioId, token)
+                call.respond(
+                    HttpStatusCode.OK,
+                    MensagemResposta(
+                        ok = true,
+                        mensagem = if (revogadas == 0) "Nenhuma outra sessão ativa."
+                        else "Outras sessões encerradas ($revogadas)."
+                    )
+                )
             }
 
             get("/eu") {
@@ -488,6 +584,11 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
             }
 
             get("/google/callback") {
+                // Rate limit do callback (200/IP/15min, mesmo do
+                // /google): sem ele, o callback — que troca código com
+                // o Google e cria sessão — não tinha limite nenhum.
+                // Em memória (limitação conhecida do RateLimit).
+                if (!call.limitarOAuthInicio()) return@get
                 val code = call.request.queryParameters["code"]
                 val state = call.request.queryParameters["state"]
                 val erro = call.request.queryParameters["error"]
@@ -549,7 +650,9 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                         }
                     }
                 } catch (e: Exception) {
-                    System.err.println("Falha no callback do Google: ${e.message}")
+                    // Só a classe: a mensagem pode carregar o corpo da
+                    // resposta do Google (com dados do usuário).
+                    System.err.println("Falha no callback do Google: ${e::class.simpleName}")
                     call.respond(
                         HttpStatusCode.BadGateway,
                         ErroResposta("Não foi possível concluir o login com Google. Tente novamente.")
