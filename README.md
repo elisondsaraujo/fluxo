@@ -37,6 +37,12 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
 - **Colunas:** criar, renomear, excluir, reordenar (menu da coluna).
 - **Cartões:** criar, editar (título, descrição, prioridade, data
   limite), mover entre colunas e reordenar por arrastar e soltar, excluir.
+- **Gerenciamento de tarefas:** o modal de detalhe do cartão tem
+  descrição, prazo, prioridade, **subtarefas** (checklist com
+  progresso `✓ x/y` no cartão e na lista), **comentários** e
+  **anexos** (guardados no banco — a Vercel não tem disco — máx.
+  5 MB por arquivo e 10 por cartão). O selo de prazo mostra
+  "Hoje", "Amanhã", "Em X dias" ou "Atrasado há X dias".
 - **Modelos na criação do quadro** (só colunas, sem cartões falsos):
   - **Quadro em branco** — A fazer / Em andamento / Concluído.
   - **Consultório Médico** — Agendado / Triagem / Em consulta /
@@ -163,13 +169,26 @@ Erros devolvem `{"erro": "..."}` com 400 (entrada inválida) ou 404
 | `PUT` | `/api/colunas/{id}` | Renomeia / reordena: `{nome?, posicao?}` |
 | `DELETE` | `/api/colunas/{id}` | Exclui a coluna (cascata) |
 | `POST` | `/api/colunas/{id}/cartoes` | Cria cartão: `{titulo, descricao?, prioridade?, dataLimite?}` |
-| `GET` | `/api/cartoes/{id}` | Detalhe do cartão |
+| `GET` | `/api/cartoes/{id}` | Detalhe do cartão (subtarefas, comentários, anexos) |
 | `PUT` | `/api/cartoes/{id}` | Edita: `{titulo?, descricao?, prioridade?, dataLimite?, removerDataLimite?}` |
 | `DELETE` | `/api/cartoes/{id}` | Exclui o cartão |
 | `PUT` | `/api/cartoes/{id}/mover` | Move: `{colunaId, posicao}` |
+| `GET` | `/api/cartoes/{id}/subtarefas` | Lista subtarefas do cartão |
+| `POST` | `/api/cartoes/{id}/subtarefas` | Cria subtarefa: `{titulo}` |
+| `PUT` | `/api/subtarefas/{id}` | Renomeia / reordena: `{titulo?, concluida?, posicao?}` |
+| `PUT` | `/api/subtarefas/{id}/alternar` | Inverte concluída |
+| `DELETE` | `/api/subtarefas/{id}` | Exclui a subtarefa |
+| `GET` | `/api/cartoes/{id}/comentarios` | Lista comentários do cartão |
+| `POST` | `/api/cartoes/{id}/comentarios` | Cria comentário: `{texto}` |
+| `DELETE` | `/api/comentarios/{id}` | Exclui o comentário |
+| `GET` | `/api/cartoes/{id}/anexos` | Lista anexos do cartão (só metadados) |
+| `POST` | `/api/cartoes/{id}/anexos` | Upload multipart (campo `arquivo`, máx. 5 MB → 413; máx. 10 por cartão) |
+| `GET` | `/api/anexos/{id}` | Download do anexo |
+| `DELETE` | `/api/anexos/{id}` | Exclui o anexo |
 
 Prioridade: `baixa`, `media` ou `alta`. Data limite: `AAAA-MM-DD`.
-Cor: hexadecimal `#RRGGBB`.
+Cor: hexadecimal `#RRGGBB`. O cartão na listagem traz o progresso
+do checklist (`subtarefasTotal` / `subtarefasConcluidas`).
 
 ## Estrutura
 
@@ -187,8 +206,8 @@ fluxo/
 ├── src/main/resources/static/
 │   └── index.html              # frontend (arquivo único, sem build)
 └── src/test/kotlin/com/fluxo/
-    ├── FluxoTest.kt            # 26 testes (JUnit 5, SQLite)
-    └── FluxoPostgresTest.kt    # 17 testes (JUnit 5, dialeto Postgres via H2)
+    ├── FluxoTest.kt            # 33 testes (JUnit 5, SQLite)
+    └── FluxoPostgresTest.kt    # 19 testes (JUnit 5, dialeto Postgres via H2)
 ```
 
 ## Testes
@@ -202,13 +221,15 @@ gradle test
 > CI antes de considerar um deploy validado — nesta VM a verificação
 > usa `kotlinc` + JUnit Console (ver `~/workspace/fluxo-scripts/`).
 
-Verificação local feita aqui: **43/43 testes** (26 no caminho
-SQLite + 17 no caminho Postgres, via H2 em modo PostgreSQL),
-**e2e 40/40** no SQLite (servidor no ar, API exercitada, arquivamento
-e duplicação, persistência após reiniciar) + **e2e 16/16** no caminho
-Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo
-PostgreSQL) + **teste de frontend 24/24** em jsdom (busca, lista,
-tema, notificações, compartilhar, arquivar/restaurar/duplicar pela UI).
+Verificação local feita aqui: **52/52 testes** (33 no caminho
+SQLite + 19 no caminho Postgres, via H2 em modo PostgreSQL),
+**e2e 57/57** no SQLite (servidor no ar, API exercitada, tarefas
+com subtarefas/comentários/anexos, arquivamento e duplicação,
+persistência após reiniciar) + **e2e 23/23** no caminho Postgres
+(servidor com `DATABASE_URL` apontando para o H2 em modo
+PostgreSQL) + **teste de frontend 30/30** em jsdom (busca, lista,
+tema, notificações, compartilhar, arquivar/restaurar/duplicar pela
+UI, prazos relativos e modal de detalhe com subtarefas e comentários).
 
 > Não verificado localmente: conexão real com o Neon (sem conta) e
 > o deploy real na Vercel (sem Docker nesta VM e sem conta). O
@@ -223,7 +244,6 @@ tema, notificações, compartilhar, arquivar/restaurar/duplicar pela UI).
   link — não há convites nem permissões, porque o app é de uso
   individual sem login).
 - Gerenciamento de tarefas no cartão: subtarefas, comentários e
-  anexos (trabalho parcial guardado no stash
-  `tarefas-parcial-2026-12-06` da branch `muse-fluxo-tarefas-2026-12-06`).
+  anexos (entregue na v3).
 - Arquivar cartões em vez de excluir.
 - Lembretes com data/hora (hoje o sino só cobre prazo vencido/hoje).

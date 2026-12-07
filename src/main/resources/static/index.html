@@ -342,6 +342,8 @@
   html[data-theme="claro"] .cartao-meta { color: rgba(58, 42, 30, 0.65); }
   .prazo { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px; background: rgba(45, 30, 22, 0.08); }
   .prazo.atrasado { background: #fdecea; color: #bf2600; font-weight: 700; }
+  .prazo.vencendo { background: rgba(245, 158, 11, 0.20); color: #d97706; font-weight: 700; }
+  .checklist { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px; background: rgba(45, 30, 22, 0.08); }
   .placeholder {
     border: 2px dashed var(--color-primary);
     background: rgba(245, 158, 11, 0.12);
@@ -412,6 +414,7 @@
   .lista-linha .etiqueta { margin-bottom: 0; flex-shrink: 0; }
   .lista-linha .titulo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lista-linha .prazo { flex-shrink: 0; }
+  .lista-linha .checklist { flex-shrink: 0; }
   .lista-vazia { color: var(--color-text-secondary); font-size: 13px; text-align: center; padding: 12px; }
 
   /* ---------- Estado vazio / busca sem resultado / arquivados ---------- */
@@ -510,6 +513,44 @@
   .modal p { font-size: 14px; line-height: 1.5; color: var(--color-text-secondary); }
   .modal .link-linha { display: flex; gap: 8px; }
   .modal .link-linha input { flex: 1; min-width: 0; }
+
+  /* ---------- Detalhe do cartão: subtarefas, comentários, anexos ---------- */
+  .detalhe-secao { border-top: 1px solid var(--borda-vidro); margin-top: 18px; padding-top: 6px; }
+  .detalhe-secao h3 { font-size: 14px; margin: 10px 0 8px; }
+  .detalhe-secao h3 span { color: var(--color-text-secondary); font-weight: 600; }
+  .detalhe-dica { font-size: 12px !important; margin-top: 8px; }
+  .subtarefa {
+    display: flex; align-items: center; gap: 8px; padding: 7px 8px;
+    border-radius: 8px; font-size: 14px;
+  }
+  .subtarefa:hover { background: var(--hover); }
+  .subtarefa input[type="checkbox"] { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--color-primary); cursor: pointer; }
+  .subtarefa .titulo { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+  .subtarefa.concluida .titulo { text-decoration: line-through; color: var(--color-text-secondary); }
+  .subtarefa .titulo input {
+    width: 100%; border: 2px solid var(--color-primary); border-radius: 4px;
+    padding: 2px 6px; outline: none; background: var(--campo-bg); color: var(--color-text-primary);
+  }
+  .btn-remover {
+    background: transparent; border: none; font-size: 18px; line-height: 1;
+    color: var(--color-text-secondary); padding: 2px 6px; border-radius: 6px; flex-shrink: 0;
+  }
+  .btn-remover:hover { background: var(--hover-forte); color: var(--color-text-primary); }
+  .detalhe-vazio { color: var(--color-text-secondary); font-size: 13px; padding: 4px 8px 8px; }
+  .comentario { padding: 8px; border-radius: 8px; font-size: 14px; }
+  .comentario:hover { background: var(--hover); }
+  .comentario .texto { overflow-wrap: anywhere; white-space: pre-wrap; }
+  .comentario .rodape { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+  .comentario .data { color: var(--color-text-secondary); font-size: 12px; }
+  .comentario-novo { display: flex; gap: 8px; margin-top: 8px; }
+  .comentario-novo input { flex: 1; min-width: 0; }
+  .anexo {
+    display: flex; align-items: center; gap: 8px; padding: 7px 8px;
+    border-radius: 8px; font-size: 14px;
+  }
+  .anexo:hover { background: var(--hover); }
+  .anexo a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-primary); text-decoration: underline; }
+  .anexo .tamanho { color: var(--color-text-secondary); font-size: 12px; white-space: nowrap; }
   .modelo-opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .modelo-opcao {
     border: 2px solid var(--campo-borda); border-radius: 10px; padding: 12px;
@@ -713,6 +754,26 @@
     <input type="date" id="campo-prazo">
     <label for="campo-coluna">Coluna</label>
     <select id="campo-coluna"></select>
+    <div class="detalhe-secao">
+      <h3>Subtarefas <span id="progresso-subtarefas"></span></h3>
+      <div id="lista-subtarefas"></div>
+      <input type="text" id="campo-nova-subtarefa" maxlength="200" placeholder="+ Adicionar subtarefa (Enter para salvar)">
+    </div>
+    <div class="detalhe-secao">
+      <h3>Comentários</h3>
+      <div id="lista-comentarios"></div>
+      <div class="comentario-novo">
+        <input type="text" id="campo-novo-comentario" maxlength="5000" placeholder="Escrever um comentário...">
+        <button class="btn btn-primario" id="btn-adicionar-comentario" type="button">Comentar</button>
+      </div>
+    </div>
+    <div class="detalhe-secao">
+      <h3>Anexos</h3>
+      <div id="lista-anexos"></div>
+      <label class="btn btn-neutro" for="campo-anexo">+ Anexar arquivo</label>
+      <input type="file" id="campo-anexo" hidden>
+      <p class="detalhe-dica">Máx. 5 MB por arquivo, até 10 por cartão. Os arquivos ficam guardados no banco do Fluxo.</p>
+    </div>
     <div class="modal-acoes">
       <button class="btn btn-perigo" id="btn-excluir-cartao" type="button">Excluir</button>
       <div class="spacer"></div>
@@ -846,6 +907,32 @@ function hojeIso() {
 
 function estaAtrasado(iso) { return !!iso && iso < hojeIso(); }
 function venceHoje(iso) { return !!iso && iso === hojeIso(); }
+
+/** Dias até o prazo (negativo = atrasado), comparando só a data. */
+function diasAtePrazo(iso) {
+  if (!iso) return null;
+  const [a, m, d] = iso.split("-").map(Number);
+  const alvo = new Date(a, m - 1, d);
+  const hoje = new Date();
+  const meiaNoite = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  return Math.round((alvo - meiaNoite) / 86400000);
+}
+
+function rotuloPrazo(iso) {
+  const dias = diasAtePrazo(iso);
+  if (dias === null) return "";
+  if (dias < 0) return "Atrasado há " + (-dias) + (dias === -1 ? " dia" : " dias");
+  if (dias === 0) return "Hoje";
+  if (dias === 1) return "Amanhã";
+  return "Em " + dias + " dias";
+}
+
+function classePrazo(iso) {
+  if (estaAtrasado(iso)) return "prazo atrasado";
+  const dias = diasAtePrazo(iso);
+  if (dias !== null && dias <= 1) return "prazo vencendo";
+  return "prazo";
+}
 
 /* ------------------------- Tema claro/escuro ------------------------- */
 
@@ -1252,9 +1339,15 @@ function criarCartaoEl(cartao) {
   }
   if (cartao.dataLimite) {
     const p = document.createElement("span");
-    p.className = "prazo" + (estaAtrasado(cartao.dataLimite) ? " atrasado" : "");
-    p.textContent = "◷ " + formatarData(cartao.dataLimite);
+    p.className = classePrazo(cartao.dataLimite);
+    p.textContent = "◷ " + rotuloPrazo(cartao.dataLimite);
     meta.appendChild(p);
+  }
+  if (cartao.subtarefasTotal) {
+    const c = document.createElement("span");
+    c.className = "checklist";
+    c.textContent = "✓ " + cartao.subtarefasConcluidas + "/" + cartao.subtarefasTotal;
+    meta.appendChild(c);
   }
   if (meta.children.length) el.appendChild(meta);
 
@@ -1313,9 +1406,15 @@ function renderizarLista() {
       linha.appendChild(titulo);
       if (cartao.dataLimite) {
         const p = document.createElement("span");
-        p.className = "prazo" + (estaAtrasado(cartao.dataLimite) ? " atrasado" : "");
-        p.textContent = "◷ " + formatarData(cartao.dataLimite);
+        p.className = classePrazo(cartao.dataLimite);
+        p.textContent = "◷ " + rotuloPrazo(cartao.dataLimite);
         linha.appendChild(p);
+      }
+      if (cartao.subtarefasTotal) {
+        const c = document.createElement("span");
+        c.className = "checklist";
+        c.textContent = "✓ " + cartao.subtarefasConcluidas + "/" + cartao.subtarefasTotal;
+        linha.appendChild(c);
       }
       linha.addEventListener("click", () => abrirModalCartao(cartao.id));
       grupo.appendChild(linha);
@@ -1814,14 +1913,27 @@ async function abrirModalCartao(cartaoId) {
     }
     const colunaAtual = quadro.colunas.find((c) => c.cartoes.some((k) => k.id === cartao.id));
     if (colunaAtual) sel.value = String(colunaAtual.id);
+    detalheMudou = false;
+    $("#campo-nova-subtarefa").value = "";
+    $("#campo-novo-comentario").value = "";
+    $("#campo-anexo").value = "";
+    renderizarDetalheCartao();
     $("#modal-cartao").classList.add("aberto");
     $("#campo-titulo").focus();
   } catch (e) { erroApi(e); }
 }
 
-function fecharModalCartao() {
+function fecharModalCartao(recarregar = false) {
   $("#modal-cartao").classList.remove("aberto");
+  const mudou = detalheMudou || recarregar;
   cartaoAberto = null;
+  detalheMudou = false;
+  // Subtarefas, comentários ou anexos mudaram (ou o cartão foi
+  // salvo): o quadro atrás do modal precisa recarregar para
+  // mostrar o progresso e o selo de prazo atualizados.
+  if (mudou && quadro) {
+    abrirQuadro(quadro.id).then(() => atualizarSino()).catch(() => {});
+  }
 }
 
 async function salvarModalCartao() {
@@ -1842,10 +1954,8 @@ async function salvarModalCartao() {
     if (colunaAtual && colunaAtual.id !== colunaEscolhida) {
       await api("/api/cartoes/" + cartaoAberto.id + "/mover", "PUT", { colunaId: colunaEscolhida, posicao: 9999 });
     }
-    fecharModalCartao();
+    fecharModalCartao(true);
     toast("Cartão salvo.");
-    await abrirQuadro(quadro.id);
-    atualizarSino();
   } catch (e) { erroApi(e); }
 }
 
@@ -1858,6 +1968,223 @@ async function excluirModalCartao() {
     toast("Cartão excluído.");
     await abrirQuadro(quadro.id);
     atualizarSino();
+  } catch (e) { erroApi(e); }
+}
+
+/* ------------------------- Detalhe: subtarefas, comentários, anexos ------------------------- */
+
+let detalheMudou = false; // o quadro atrás do modal precisa recarregar
+
+function formatarTamanho(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1).replace(".", ",") + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB";
+}
+
+function formatarDataHora(ms) {
+  return new Date(ms).toLocaleString("pt-BR", {
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+/** Rebusca o detalhe do cartão aberto e redesenha as três seções. */
+async function recarregarDetalhe() {
+  if (!cartaoAberto) return;
+  cartaoAberto = await api("/api/cartoes/" + cartaoAberto.id);
+  renderizarDetalheCartao();
+  detalheMudou = true;
+}
+
+function renderizarDetalheCartao() {
+  renderizarSubtarefas();
+  renderizarComentarios();
+  renderizarAnexos();
+}
+
+function renderizarSubtarefas() {
+  const box = $("#lista-subtarefas");
+  box.innerHTML = "";
+  const subs = cartaoAberto.subtarefas || [];
+  const feitas = subs.filter((s) => s.concluida).length;
+  $("#progresso-subtarefas").textContent = subs.length ? feitas + "/" + subs.length : "";
+  if (subs.length === 0) {
+    const vazio = document.createElement("div");
+    vazio.className = "detalhe-vazio";
+    vazio.textContent = "Nenhuma subtarefa ainda.";
+    box.appendChild(vazio);
+    return;
+  }
+  for (const s of subs) {
+    const linha = document.createElement("div");
+    linha.className = "subtarefa" + (s.concluida ? " concluida" : "");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = s.concluida;
+    cb.setAttribute("aria-label", "Marcar subtarefa como concluída");
+    cb.addEventListener("change", async () => {
+      try {
+        await api("/api/subtarefas/" + s.id + "/alternar", "PUT");
+        await recarregarDetalhe();
+      } catch (e) { erroApi(e); await recarregarDetalhe(); }
+    });
+    const titulo = document.createElement("span");
+    titulo.className = "titulo";
+    titulo.textContent = s.titulo;
+    titulo.title = "Clique para renomear";
+    titulo.addEventListener("click", () => editarTituloSubtarefa(linha, s));
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn-remover";
+    del.textContent = "×";
+    del.setAttribute("aria-label", "Excluir subtarefa");
+    del.addEventListener("click", async () => {
+      try {
+        await api("/api/subtarefas/" + s.id, "DELETE");
+        await recarregarDetalhe();
+      } catch (e) { erroApi(e); }
+    });
+    linha.append(cb, titulo, del);
+    box.appendChild(linha);
+  }
+}
+
+function editarTituloSubtarefa(linha, subtarefa) {
+  const span = linha.querySelector(".titulo");
+  const input = document.createElement("input");
+  input.type = "text";
+  input.maxLength = 200;
+  input.value = subtarefa.titulo;
+  span.replaceWith(input);
+  input.focus();
+  input.select();
+  let resolvido = false;
+  const salvar = async () => {
+    if (resolvido) return;
+    resolvido = true;
+    const novo = input.value.trim();
+    if (!novo || novo === subtarefa.titulo) { renderizarSubtarefas(); return; }
+    try {
+      await api("/api/subtarefas/" + subtarefa.id, "PUT", { titulo: novo });
+      await recarregarDetalhe();
+    } catch (e) { erroApi(e); renderizarSubtarefas(); }
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") salvar();
+    else if (ev.key === "Escape") { resolvido = true; renderizarSubtarefas(); }
+  });
+  input.addEventListener("blur", salvar);
+}
+
+async function adicionarSubtarefa() {
+  if (!cartaoAberto) return;
+  const input = $("#campo-nova-subtarefa");
+  const titulo = input.value.trim();
+  if (!titulo) return;
+  try {
+    await api("/api/cartoes/" + cartaoAberto.id + "/subtarefas", "POST", { titulo });
+    input.value = "";
+    await recarregarDetalhe();
+  } catch (e) { erroApi(e); }
+}
+
+function renderizarComentarios() {
+  const box = $("#lista-comentarios");
+  box.innerHTML = "";
+  const lista = cartaoAberto.comentarios || [];
+  if (lista.length === 0) {
+    const vazio = document.createElement("div");
+    vazio.className = "detalhe-vazio";
+    vazio.textContent = "Nenhum comentário ainda.";
+    box.appendChild(vazio);
+    return;
+  }
+  for (const c of lista) {
+    const el = document.createElement("div");
+    el.className = "comentario";
+    const texto = document.createElement("div");
+    texto.className = "texto";
+    texto.textContent = c.texto;
+    const rodape = document.createElement("div");
+    rodape.className = "rodape";
+    const data = document.createElement("span");
+    data.className = "data";
+    data.textContent = formatarDataHora(c.createdAt);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn-remover";
+    del.textContent = "×";
+    del.setAttribute("aria-label", "Excluir comentário");
+    del.addEventListener("click", async () => {
+      try {
+        await api("/api/comentarios/" + c.id, "DELETE");
+        await recarregarDetalhe();
+      } catch (e) { erroApi(e); }
+    });
+    rodape.append(data, del);
+    el.append(texto, rodape);
+    box.appendChild(el);
+  }
+}
+
+async function adicionarComentario() {
+  if (!cartaoAberto) return;
+  const input = $("#campo-novo-comentario");
+  const texto = input.value.trim();
+  if (!texto) { toast("Escreva o comentário.", true); return; }
+  try {
+    await api("/api/cartoes/" + cartaoAberto.id + "/comentarios", "POST", { texto });
+    input.value = "";
+    await recarregarDetalhe();
+  } catch (e) { erroApi(e); }
+}
+
+function renderizarAnexos() {
+  const box = $("#lista-anexos");
+  box.innerHTML = "";
+  const lista = cartaoAberto.anexos || [];
+  if (lista.length === 0) {
+    const vazio = document.createElement("div");
+    vazio.className = "detalhe-vazio";
+    vazio.textContent = "Nenhum anexo ainda.";
+    box.appendChild(vazio);
+    return;
+  }
+  for (const a of lista) {
+    const el = document.createElement("div");
+    el.className = "anexo";
+    const link = document.createElement("a");
+    link.href = "/api/anexos/" + a.id;
+    link.textContent = a.nome;
+    link.title = "Baixar " + a.nome;
+    const tam = document.createElement("span");
+    tam.className = "tamanho";
+    tam.textContent = formatarTamanho(a.tamanho);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn-remover";
+    del.textContent = "×";
+    del.setAttribute("aria-label", "Excluir anexo");
+    del.addEventListener("click", async () => {
+      try {
+        await api("/api/anexos/" + a.id, "DELETE");
+        await recarregarDetalhe();
+      } catch (e) { erroApi(e); }
+    });
+    el.append(link, tam, del);
+    box.appendChild(el);
+  }
+}
+
+async function enviarAnexo(arquivo) {
+  if (!cartaoAberto || !arquivo) return;
+  const form = new FormData();
+  form.append("arquivo", arquivo);
+  try {
+    const res = await fetch("/api/cartoes/" + cartaoAberto.id + "/anexos", { method: "POST", body: form });
+    const dados = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(dados.erro || ("Erro " + res.status));
+    toast("Anexo enviado.");
+    await recarregarDetalhe();
   } catch (e) { erroApi(e); }
 }
 
@@ -1992,6 +2319,18 @@ $("#btn-fechar-cartao").addEventListener("click", fecharModalCartao);
 $("#btn-salvar-cartao").addEventListener("click", salvarModalCartao);
 $("#btn-excluir-cartao").addEventListener("click", excluirModalCartao);
 $("#modal-cartao").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalCartao(); });
+$("#campo-nova-subtarefa").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") { ev.preventDefault(); adicionarSubtarefa(); }
+});
+$("#btn-adicionar-comentario").addEventListener("click", adicionarComentario);
+$("#campo-novo-comentario").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") { ev.preventDefault(); adicionarComentario(); }
+});
+$("#campo-anexo").addEventListener("change", (ev) => {
+  const arquivo = ev.target.files && ev.target.files[0];
+  ev.target.value = "";
+  if (arquivo) enviarAnexo(arquivo);
+});
 $("#modal-novo-quadro").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalNovoQuadro(); });
 $("#modal-compartilhar").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalCompartilhar(); });
 $("#modal-config").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalConfig(); });

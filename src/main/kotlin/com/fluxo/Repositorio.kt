@@ -378,42 +378,64 @@ class Repositorio(private val banco: Banco) {
 
     fun buscarCartao(id: Long): CartaoResposta? = synchronized(banco.trava) {
         conn.prepareStatement(
-            "SELECT id, titulo, descricao, prioridade, data_limite, posicao, created_at FROM cartoes WHERE id = ?"
+            """
+            SELECT id, titulo, descricao, prioridade, data_limite, posicao, created_at,
+                   (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = cartoes.id) AS sub_total,
+                   (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = cartoes.id AND s.concluida = 1) AS sub_feitas
+              FROM cartoes WHERE id = ?
+            """.trimIndent()
         ).use { stmt ->
             stmt.setLong(1, id)
             stmt.executeQuery().use { rs ->
                 if (!rs.next()) return null
-                CartaoResposta(
-                    id = rs.getLong("id"),
-                    titulo = rs.getString("titulo"),
-                    descricao = rs.getString("descricao"),
-                    prioridade = rs.getString("prioridade"),
-                    dataLimite = rs.getString("data_limite"),
-                    posicao = rs.getInt("posicao"),
-                    createdAt = rs.getLong("created_at")
-                )
+                mapearCartao(rs)
             }
         }
     }
 
+    /** Mapeia uma linha de `cartoes` (com as contagens de subtarefas) para a resposta. */
+    private fun mapearCartao(rs: java.sql.ResultSet): CartaoResposta = CartaoResposta(
+        id = rs.getLong("id"),
+        titulo = rs.getString("titulo"),
+        descricao = rs.getString("descricao"),
+        prioridade = rs.getString("prioridade"),
+        dataLimite = rs.getString("data_limite"),
+        posicao = rs.getInt("posicao"),
+        createdAt = rs.getLong("created_at"),
+        subtarefasTotal = rs.getInt("sub_total"),
+        subtarefasConcluidas = rs.getInt("sub_feitas")
+    )
+
+    /** Detalhe completo do cartão: o cartão + subtarefas, comentários e anexos. */
+    fun buscarCartaoDetalhe(id: Long): CartaoDetalhe? {
+        val base = buscarCartao(id) ?: return null
+        return CartaoDetalhe(
+            id = base.id,
+            titulo = base.titulo,
+            descricao = base.descricao,
+            prioridade = base.prioridade,
+            dataLimite = base.dataLimite,
+            posicao = base.posicao,
+            createdAt = base.createdAt,
+            subtarefas = listarSubtarefas(id) ?: emptyList(),
+            comentarios = listarComentarios(id) ?: emptyList(),
+            anexos = listarAnexos(id) ?: emptyList()
+        )
+    }
+
     private fun listarCartoesDaColuna(colunaId: Long): List<CartaoResposta> {
         conn.prepareStatement(
-            "SELECT id, titulo, descricao, prioridade, data_limite, posicao, created_at FROM cartoes WHERE coluna_id = ? ORDER BY posicao ASC, id ASC"
+            """
+            SELECT id, titulo, descricao, prioridade, data_limite, posicao, created_at,
+                   (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = cartoes.id) AS sub_total,
+                   (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = cartoes.id AND s.concluida = 1) AS sub_feitas
+              FROM cartoes WHERE coluna_id = ? ORDER BY posicao ASC, id ASC
+            """.trimIndent()
         ).use { stmt ->
             stmt.setLong(1, colunaId)
             stmt.executeQuery().use { rs ->
                 val lista = mutableListOf<CartaoResposta>()
-                while (rs.next()) {
-                    lista += CartaoResposta(
-                        id = rs.getLong("id"),
-                        titulo = rs.getString("titulo"),
-                        descricao = rs.getString("descricao"),
-                        prioridade = rs.getString("prioridade"),
-                        dataLimite = rs.getString("data_limite"),
-                        posicao = rs.getInt("posicao"),
-                        createdAt = rs.getLong("created_at")
-                    )
-                }
+                while (rs.next()) lista += mapearCartao(rs)
                 return lista
             }
         }
@@ -516,5 +538,317 @@ class Repositorio(private val banco: Banco) {
         }
         renumerarCartoes(colunaDestinoId, destinoIds)
         buscarCartao(id)
+    }
+
+    // ------------------------------------------------------------------
+    // Subtarefas (checklist do cartão)
+    // ------------------------------------------------------------------
+
+    fun listarSubtarefas(cartaoId: Long): List<SubtarefaResposta>? {
+        if (colunaIdDoCartao(cartaoId) == null) return null
+        return synchronized(banco.trava) {
+            conn.prepareStatement(
+                "SELECT id, titulo, concluida, posicao, created_at FROM subtarefas WHERE cartao_id = ? ORDER BY posicao ASC, id ASC"
+            ).use { stmt ->
+                stmt.setLong(1, cartaoId)
+                stmt.executeQuery().use { rs ->
+                    val lista = mutableListOf<SubtarefaResposta>()
+                    while (rs.next()) lista += mapearSubtarefa(rs)
+                    lista
+                }
+            }
+        }
+    }
+
+    private fun mapearSubtarefa(rs: java.sql.ResultSet): SubtarefaResposta = SubtarefaResposta(
+        id = rs.getLong("id"),
+        titulo = rs.getString("titulo"),
+        concluida = rs.getInt("concluida") != 0,
+        posicao = rs.getInt("posicao"),
+        createdAt = rs.getLong("created_at")
+    )
+
+    private fun buscarSubtarefa(id: Long): SubtarefaResposta? = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT id, titulo, concluida, posicao, created_at FROM subtarefas WHERE id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, id)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null else mapearSubtarefa(rs)
+            }
+        }
+    }
+
+    fun criarSubtarefa(cartaoId: Long, titulo: String): SubtarefaResposta? {
+        if (colunaIdDoCartao(cartaoId) == null) return null
+        return tx {
+            val posicao = contarSubtarefas(cartaoId)
+            val id = inserirSubtarefa(cartaoId, titulo, posicao)
+            SubtarefaResposta(id, titulo, false, posicao, agora())
+        }
+    }
+
+    private fun inserirSubtarefa(cartaoId: Long, titulo: String, posicao: Int): Long {
+        conn.prepareStatement(
+            "INSERT INTO subtarefas (cartao_id, titulo, concluida, posicao, created_at) VALUES (?, ?, 0, ?, ?)",
+            PreparedStatement.RETURN_GENERATED_KEYS
+        ).use { stmt ->
+            stmt.setLong(1, cartaoId)
+            stmt.setString(2, titulo)
+            stmt.setInt(3, posicao)
+            stmt.setLong(4, agora())
+            stmt.executeUpdate()
+            stmt.generatedKeys.use { rs ->
+                rs.next()
+                return rs.getLong(1)
+            }
+        }
+    }
+
+    private fun contarSubtarefas(cartaoId: Long): Int {
+        conn.prepareStatement("SELECT COUNT(*) FROM subtarefas WHERE cartao_id = ?").use { stmt ->
+            stmt.setLong(1, cartaoId)
+            stmt.executeQuery().use { rs ->
+                rs.next()
+                return rs.getInt(1)
+            }
+        }
+    }
+
+    fun editarSubtarefa(id: Long, titulo: String?, concluida: Boolean?, posicao: Int?): Boolean {
+        if (buscarSubtarefa(id) == null) return false
+        return tx {
+            if (titulo != null || concluida != null) {
+                val partes = mutableListOf<String>()
+                val valores = mutableListOf<Any>()
+                if (titulo != null) {
+                    partes += "titulo = ?"
+                    valores += titulo
+                }
+                if (concluida != null) {
+                    partes += "concluida = ?"
+                    valores += if (concluida) 1 else 0
+                }
+                conn.prepareStatement("UPDATE subtarefas SET ${partes.joinToString(", ")} WHERE id = ?").use { stmt ->
+                    valores.forEachIndexed { i, v ->
+                        when (v) {
+                            is String -> stmt.setString(i + 1, v)
+                            is Int -> stmt.setInt(i + 1, v)
+                        }
+                    }
+                    stmt.setLong(valores.size + 1, id)
+                    stmt.executeUpdate()
+                }
+            }
+            if (posicao != null) {
+                val cartaoId = cartaoIdDaSubtarefa(id) ?: return@tx false
+                val ids = idsSubtarefasDoCartao(cartaoId)
+                val semEla = ids.filter { it != id }.toMutableList()
+                val destino = posicao.coerceIn(0, semEla.size)
+                semEla.add(destino, id)
+                renumerarSubtarefas(semEla)
+            }
+            true
+        }
+    }
+
+    /** Inverte o estado de concluída e devolve a subtarefa atualizada. */
+    fun alternarSubtarefa(id: Long): SubtarefaResposta? = tx {
+        val atual = buscarSubtarefa(id) ?: return@tx null
+        conn.prepareStatement("UPDATE subtarefas SET concluida = ? WHERE id = ?").use { stmt ->
+            stmt.setInt(1, if (atual.concluida) 0 else 1)
+            stmt.setLong(2, id)
+            stmt.executeUpdate()
+        }
+        atual.copy(concluida = !atual.concluida)
+    }
+
+    fun excluirSubtarefa(id: Long): Boolean = tx {
+        val cartaoId = cartaoIdDaSubtarefa(id) ?: return@tx false
+        conn.prepareStatement("DELETE FROM subtarefas WHERE id = ?").use { stmt ->
+            stmt.setLong(1, id)
+            if (stmt.executeUpdate() == 0) return@tx false
+        }
+        renumerarSubtarefas(idsSubtarefasDoCartao(cartaoId))
+        true
+    }
+
+    private fun cartaoIdDaSubtarefa(subtarefaId: Long): Long? {
+        conn.prepareStatement("SELECT cartao_id FROM subtarefas WHERE id = ?").use { stmt ->
+            stmt.setLong(1, subtarefaId)
+            stmt.executeQuery().use { rs ->
+                return if (rs.next()) rs.getLong(1) else null
+            }
+        }
+    }
+
+    private fun idsSubtarefasDoCartao(cartaoId: Long): List<Long> {
+        conn.prepareStatement(
+            "SELECT id FROM subtarefas WHERE cartao_id = ? ORDER BY posicao ASC, id ASC"
+        ).use { stmt ->
+            stmt.setLong(1, cartaoId)
+            stmt.executeQuery().use { rs ->
+                val ids = mutableListOf<Long>()
+                while (rs.next()) ids += rs.getLong(1)
+                return ids
+            }
+        }
+    }
+
+    private fun renumerarSubtarefas(idsEmOrdem: List<Long>) {
+        conn.prepareStatement("UPDATE subtarefas SET posicao = ? WHERE id = ?").use { stmt ->
+            idsEmOrdem.forEachIndexed { indice, id ->
+                stmt.setInt(1, indice)
+                stmt.setLong(2, id)
+                stmt.executeUpdate()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Comentários
+    // ------------------------------------------------------------------
+
+    fun listarComentarios(cartaoId: Long): List<ComentarioResposta>? {
+        if (colunaIdDoCartao(cartaoId) == null) return null
+        return synchronized(banco.trava) {
+            conn.prepareStatement(
+                "SELECT id, texto, created_at FROM comentarios WHERE cartao_id = ? ORDER BY created_at ASC, id ASC"
+            ).use { stmt ->
+                stmt.setLong(1, cartaoId)
+                stmt.executeQuery().use { rs ->
+                    val lista = mutableListOf<ComentarioResposta>()
+                    while (rs.next()) {
+                        lista += ComentarioResposta(
+                            id = rs.getLong("id"),
+                            texto = rs.getString("texto"),
+                            createdAt = rs.getLong("created_at")
+                        )
+                    }
+                    lista
+                }
+            }
+        }
+    }
+
+    fun criarComentario(cartaoId: Long, texto: String): ComentarioResposta? {
+        if (colunaIdDoCartao(cartaoId) == null) return null
+        return tx {
+            conn.prepareStatement(
+                "INSERT INTO comentarios (cartao_id, texto, created_at) VALUES (?, ?, ?)",
+                PreparedStatement.RETURN_GENERATED_KEYS
+            ).use { stmt ->
+                stmt.setLong(1, cartaoId)
+                stmt.setString(2, texto)
+                stmt.setLong(3, agora())
+                stmt.executeUpdate()
+                stmt.generatedKeys.use { rs ->
+                    rs.next()
+                    ComentarioResposta(rs.getLong(1), texto, agora())
+                }
+            }
+        }
+    }
+
+    fun excluirComentario(id: Long): Boolean = tx {
+        conn.prepareStatement("DELETE FROM comentarios WHERE id = ?").use { stmt ->
+            stmt.setLong(1, id)
+            stmt.executeUpdate() > 0
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Anexos (conteúdo guardado no banco — a Vercel não tem disco)
+    // ------------------------------------------------------------------
+
+    fun contarAnexos(cartaoId: Long): Int {
+        conn.prepareStatement("SELECT COUNT(*) FROM anexos WHERE cartao_id = ?").use { stmt ->
+            stmt.setLong(1, cartaoId)
+            stmt.executeQuery().use { rs ->
+                rs.next()
+                return rs.getInt(1)
+            }
+        }
+    }
+
+    fun listarAnexos(cartaoId: Long): List<AnexoResposta>? {
+        if (colunaIdDoCartao(cartaoId) == null) return null
+        return synchronized(banco.trava) {
+            conn.prepareStatement(
+                "SELECT id, nome, tipo_mime, tamanho, created_at FROM anexos WHERE cartao_id = ? ORDER BY created_at ASC, id ASC"
+            ).use { stmt ->
+                stmt.setLong(1, cartaoId)
+                stmt.executeQuery().use { rs ->
+                    val lista = mutableListOf<AnexoResposta>()
+                    while (rs.next()) {
+                        lista += AnexoResposta(
+                            id = rs.getLong("id"),
+                            nome = rs.getString("nome"),
+                            tipoMime = rs.getString("tipo_mime"),
+                            tamanho = rs.getLong("tamanho"),
+                            createdAt = rs.getLong("created_at")
+                        )
+                    }
+                    lista
+                }
+            }
+        }
+    }
+
+    fun criarAnexo(
+        cartaoId: Long,
+        nome: String,
+        tipoMime: String,
+        conteudo: ByteArray
+    ): AnexoResposta? {
+        if (colunaIdDoCartao(cartaoId) == null) return null
+        return tx {
+            if (contarAnexos(cartaoId) >= Validacao.MAX_ANEXOS_POR_CARTAO) {
+                throw IllegalStateException(
+                    "máximo de ${Validacao.MAX_ANEXOS_POR_CARTAO} anexos por cartão atingido"
+                )
+            }
+            conn.prepareStatement(
+                "INSERT INTO anexos (cartao_id, nome, tipo_mime, tamanho, conteudo, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                PreparedStatement.RETURN_GENERATED_KEYS
+            ).use { stmt ->
+                stmt.setLong(1, cartaoId)
+                stmt.setString(2, nome)
+                stmt.setString(3, tipoMime)
+                stmt.setLong(4, conteudo.size.toLong())
+                stmt.setBytes(5, conteudo)
+                stmt.setLong(6, agora())
+                stmt.executeUpdate()
+                stmt.generatedKeys.use { rs ->
+                    rs.next()
+                    AnexoResposta(rs.getLong(1), nome, tipoMime, conteudo.size.toLong(), agora())
+                }
+            }
+        }
+    }
+
+    fun buscarAnexo(id: Long): AnexoComConteudo? = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT id, nome, tipo_mime, tamanho, conteudo FROM anexos WHERE id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, id)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) return null
+                AnexoComConteudo(
+                    id = rs.getLong("id"),
+                    nome = rs.getString("nome"),
+                    tipoMime = rs.getString("tipo_mime"),
+                    tamanho = rs.getLong("tamanho"),
+                    conteudo = rs.getBytes("conteudo") ?: ByteArray(0)
+                )
+            }
+        }
+    }
+
+    fun excluirAnexo(id: Long): Boolean = tx {
+        conn.prepareStatement("DELETE FROM anexos WHERE id = ?").use { stmt ->
+            stmt.setLong(1, id)
+            stmt.executeUpdate() > 0
+        }
     }
 }

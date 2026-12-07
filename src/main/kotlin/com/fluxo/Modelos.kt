@@ -14,7 +14,60 @@ data class CartaoResposta(
     val prioridade: String,
     val dataLimite: String? = null,
     val posicao: Int,
+    val createdAt: Long,
+    /** Progresso do checklist — 0/0 quando não há subtarefas. */
+    val subtarefasTotal: Int = 0,
+    val subtarefasConcluidas: Int = 0
+)
+
+/** Detalhe completo do cartão (modal): o cartão + subtarefas, comentários e anexos. */
+@Serializable
+data class CartaoDetalhe(
+    val id: Long,
+    val titulo: String,
+    val descricao: String,
+    val prioridade: String,
+    val dataLimite: String? = null,
+    val posicao: Int,
+    val createdAt: Long,
+    val subtarefas: List<SubtarefaResposta> = emptyList(),
+    val comentarios: List<ComentarioResposta> = emptyList(),
+    val anexos: List<AnexoResposta> = emptyList()
+)
+
+@Serializable
+data class SubtarefaResposta(
+    val id: Long,
+    val titulo: String,
+    val concluida: Boolean,
+    val posicao: Int,
     val createdAt: Long
+)
+
+@Serializable
+data class ComentarioResposta(
+    val id: Long,
+    val texto: String,
+    val createdAt: Long
+)
+
+/** Metadados do anexo — o conteúdo só sai pelo download. */
+@Serializable
+data class AnexoResposta(
+    val id: Long,
+    val nome: String,
+    val tipoMime: String,
+    val tamanho: Long,
+    val createdAt: Long
+)
+
+/** Anexo com o conteúdo, só para o download. */
+data class AnexoComConteudo(
+    val id: Long,
+    val nome: String,
+    val tipoMime: String,
+    val tamanho: Long,
+    val conteudo: ByteArray
 )
 
 @Serializable
@@ -95,6 +148,19 @@ data class EditarCartaoRequest(
 @Serializable
 data class MoverCartaoRequest(val colunaId: Long, val posicao: Int)
 
+@Serializable
+data class CriarSubtarefaRequest(val titulo: String)
+
+@Serializable
+data class EditarSubtarefaRequest(
+    val titulo: String? = null,
+    val concluida: Boolean? = null,
+    val posicao: Int? = null
+)
+
+@Serializable
+data class CriarComentarioRequest(val texto: String)
+
 // ---------------------------------------------------------------------------
 // Modelos de quadro — só colunas, nunca cartões de demonstração.
 // O app começa vazio, pronto para uso real.
@@ -120,6 +186,11 @@ object Validacao {
     const val MAX_NOME_COLUNA = 100
     const val MAX_TITULO_CARTAO = 200
     const val MAX_DESCRICAO = 5000
+    const val MAX_TITULO_SUBTAREFA = 200
+    const val MAX_COMENTARIO = 5000
+    /** Tamanho máximo de um anexo: 5 MiB. */
+    const val MAX_ANEXO_BYTES: Long = 5L * 1024 * 1024
+    const val MAX_ANEXOS_POR_CARTAO = 10
 
     val PRIORIDADES = setOf("baixa", "media", "alta")
 

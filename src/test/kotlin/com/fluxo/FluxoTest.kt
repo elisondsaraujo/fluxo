@@ -30,18 +30,25 @@ class FluxoTest {
     // ------------------------- Banco / migração -------------------------
 
     @Test
-    fun `migracao cria tabelas e marca user_version 2`() {
+    fun `migracao cria tabelas e marca user_version 3`() {
         assertTrue(banco.ping())
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("PRAGMA user_version").use { rs ->
                 assertTrue(rs.next())
-                assertEquals(2, rs.getInt(1))
+                assertEquals(3, rs.getInt(1))
+            }
+            stmt.executeQuery(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
+                    "AND name IN ('subtarefas', 'comentarios', 'anexos')"
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(3, rs.getInt(1))
             }
         }
     }
 
     @Test
-    fun `migracao v1 para v2 adiciona arquivado sem perder dados`() {
+    fun `migracao v1 para v3 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v1-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -69,21 +76,87 @@ class FluxoTest {
                     stmt.executeUpdate("PRAGMA user_version = 1")
                 }
             }
-            val bancoV2 = Banco(arquivo.absolutePath)
+            val bancoV3 = Banco(arquivo.absolutePath)
             try {
-                val repoV2 = Repositorio(bancoV2)
-                bancoV2.conexao.createStatement().use { stmt ->
+                val repoV3 = Repositorio(bancoV3)
+                bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(2, rs.getInt(1))
+                        assertEquals(3, rs.getInt(1))
                     }
                 }
-                val lista = repoV2.listarQuadros()
+                val lista = repoV3.listarQuadros()
                 assertEquals(1, lista.size)
                 assertEquals("Antigo", lista[0].nome)
                 assertFalse(lista[0].arquivado)
             } finally {
-                bancoV2.fechar()
+                bancoV3.fechar()
+            }
+        } finally {
+            arquivo.delete()
+        }
+    }
+
+    @Test
+    fun `migracao v2 para v3 cria tabelas de tarefas sem perder dados`() {
+        val arquivo = File.createTempFile("fluxo-v2-", ".db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        "CREATE TABLE quadros (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "nome TEXT NOT NULL, cor TEXT NOT NULL DEFAULT '#0079bf', " +
+                            "arquivado INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE colunas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "quadro_id INTEGER NOT NULL REFERENCES quadros(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE cartoes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "coluna_id INTEGER NOT NULL REFERENCES colunas(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', " +
+                            "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO quadros (nome, cor, arquivado, created_at) VALUES ('Antigo', '#0079bf', 0, 1)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO colunas (quadro_id, nome, posicao, created_at) VALUES (1, 'A fazer', 0, 1)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO cartoes (coluna_id, titulo, descricao, prioridade, posicao, created_at) " +
+                            "VALUES (1, 'Tarefa antiga', '', 'media', 0, 1)"
+                    )
+                    stmt.executeUpdate("PRAGMA user_version = 2")
+                }
+            }
+            val bancoV3 = Banco(arquivo.absolutePath)
+            try {
+                val repoV3 = Repositorio(bancoV3)
+                bancoV3.conexao.createStatement().use { stmt ->
+                    stmt.executeQuery("PRAGMA user_version").use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(3, rs.getInt(1))
+                    }
+                    stmt.executeQuery(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
+                            "AND name IN ('subtarefas', 'comentarios', 'anexos')"
+                    ).use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(3, rs.getInt(1))
+                    }
+                }
+                val cartao = repoV3.buscarCartao(1)!!
+                assertEquals("Tarefa antiga", cartao.titulo)
+                // As tabelas novas já funcionam sobre o banco migrado.
+                val sub = repoV3.criarSubtarefa(cartao.id, "Primeiro passo")!!
+                assertEquals(1, repoV3.listarSubtarefas(cartao.id)!!.size)
+                assertEquals("Primeiro passo", sub.titulo)
+            } finally {
+                bancoV3.fechar()
             }
         } finally {
             arquivo.delete()
@@ -378,5 +451,126 @@ class FluxoTest {
         }
         val triagemCartoes = repo.buscarColuna(triagem)!!.cartoes
         assertEquals(listOf(ids[0], ids[4]), triagemCartoes.map { it.id })
+    }
+
+    // ------------------------- Subtarefas -------------------------
+
+    private fun cartaoDeTeste(): Long {
+        val quadro = repo.criarQuadro("Q", "branco", "#0079bf")
+        return repo.criarCartao(quadro.colunas[0].id, "Tarefa", "desc", "media", null)!!.id
+    }
+
+    @Test
+    fun `subtarefas crud e progresso do cartao`() {
+        val cartaoId = cartaoDeTeste()
+        val s1 = repo.criarSubtarefa(cartaoId, "Passo 1")!!
+        val s2 = repo.criarSubtarefa(cartaoId, "Passo 2")!!
+        val s3 = repo.criarSubtarefa(cartaoId, "Passo 3")!!
+        assertEquals(listOf("Passo 1", "Passo 2", "Passo 3"), repo.listarSubtarefas(cartaoId)!!.map { it.titulo })
+        assertEquals(listOf(0, 1, 2), repo.listarSubtarefas(cartaoId)!!.map { it.posicao })
+        // Progresso 0/3 no cartão.
+        assertEquals(3, repo.buscarCartao(cartaoId)!!.subtarefasTotal)
+        assertEquals(0, repo.buscarCartao(cartaoId)!!.subtarefasConcluidas)
+        // Alternar marca e desmarca.
+        val marcada = repo.alternarSubtarefa(s1.id)!!
+        assertTrue(marcada.concluida)
+        assertEquals(1, repo.buscarCartao(cartaoId)!!.subtarefasConcluidas)
+        assertFalse(repo.alternarSubtarefa(s1.id)!!.concluida)
+        // Renomear.
+        assertTrue(repo.editarSubtarefa(s2.id, "Passo 2 renomeado", null, null))
+        assertEquals("Passo 2 renomeado", repo.listarSubtarefas(cartaoId)!![1].titulo)
+        // Reordenar: o último vai para o início.
+        assertTrue(repo.editarSubtarefa(s3.id, null, null, 0))
+        assertEquals(listOf(s3.id, s1.id, s2.id), repo.listarSubtarefas(cartaoId)!!.map { it.id })
+        assertEquals(listOf(0, 1, 2), repo.listarSubtarefas(cartaoId)!!.map { it.posicao })
+        // Excluir renumera sem buraco.
+        assertTrue(repo.excluirSubtarefa(s1.id))
+        assertEquals(listOf(s3.id, s2.id), repo.listarSubtarefas(cartaoId)!!.map { it.id })
+        assertEquals(listOf(0, 1), repo.listarSubtarefas(cartaoId)!!.map { it.posicao })
+        assertEquals(2, repo.buscarCartao(cartaoId)!!.subtarefasTotal)
+        assertFalse(repo.excluirSubtarefa(9999))
+        assertFalse(repo.editarSubtarefa(9999, "X", null, null))
+        assertNull(repo.alternarSubtarefa(9999))
+    }
+
+    @Test
+    fun `subtarefa em cartao inexistente retorna null`() {
+        assertNull(repo.criarSubtarefa(9999, "Nada"))
+        assertNull(repo.listarSubtarefas(9999))
+    }
+
+    // ------------------------- Comentários -------------------------
+
+    @Test
+    fun `comentarios crud em ordem de criacao`() {
+        val cartaoId = cartaoDeTeste()
+        val c1 = repo.criarComentario(cartaoId, "Primeiro")!!
+        val c2 = repo.criarComentario(cartaoId, "Segundo")!!
+        assertEquals(listOf("Primeiro", "Segundo"), repo.listarComentarios(cartaoId)!!.map { it.texto })
+        assertTrue(repo.excluirComentario(c1.id))
+        assertEquals(listOf(c2.id), repo.listarComentarios(cartaoId)!!.map { it.id })
+        assertFalse(repo.excluirComentario(9999))
+        assertNull(repo.criarComentario(9999, "Nada"))
+        assertNull(repo.listarComentarios(9999))
+    }
+
+    // ------------------------- Anexos -------------------------
+
+    @Test
+    fun `anexos guardam conteudo e respeitam limites`() {
+        val cartaoId = cartaoDeTeste()
+        val bytes = "conteúdo do arquivo".toByteArray(Charsets.UTF_8)
+        val anexo = repo.criarAnexo(cartaoId, "nota.txt", "text/plain", bytes)!!
+        assertEquals("nota.txt", anexo.nome)
+        assertEquals("text/plain", anexo.tipoMime)
+        assertEquals(bytes.size.toLong(), anexo.tamanho)
+        val lista = repo.listarAnexos(cartaoId)!!
+        assertEquals(listOf(anexo.id), lista.map { it.id })
+        // O conteúdo volta byte a byte no download.
+        val baixado = repo.buscarAnexo(anexo.id)!!
+        assertEquals(bytes.toList(), baixado.conteudo.toList())
+        // Máximo de 10 anexos por cartão.
+        repeat(9) { repo.criarAnexo(cartaoId, "extra-$it.txt", "text/plain", byteArrayOf(1)) }
+        assertEquals(10, repo.listarAnexos(cartaoId)!!.size)
+        assertThrows<IllegalStateException> {
+            repo.criarAnexo(cartaoId, "um-demais.txt", "text/plain", byteArrayOf(1))
+        }
+        assertTrue(repo.excluirAnexo(anexo.id))
+        assertNull(repo.buscarAnexo(anexo.id))
+        assertFalse(repo.excluirAnexo(9999))
+        assertNull(repo.criarAnexo(9999, "nada.txt", "text/plain", byteArrayOf(1)))
+        assertNull(repo.listarAnexos(9999))
+    }
+
+    @Test
+    fun `excluir cartao apaga subtarefas comentarios e anexos em cascata`() {
+        val cartaoId = cartaoDeTeste()
+        repo.criarSubtarefa(cartaoId, "Passo")
+        repo.criarComentario(cartaoId, "Obs")
+        repo.criarAnexo(cartaoId, "a.txt", "text/plain", byteArrayOf(1, 2, 3))
+        assertTrue(repo.excluirCartao(cartaoId))
+        assertNull(repo.buscarCartao(cartaoId))
+        assertNull(repo.listarSubtarefas(cartaoId))
+        assertNull(repo.listarComentarios(cartaoId))
+        assertNull(repo.listarAnexos(cartaoId))
+    }
+
+    // ------------------------- Detalhe do cartão -------------------------
+
+    @Test
+    fun `detalhe do cartao traz subtarefas comentarios e anexos`() {
+        val cartaoId = cartaoDeTeste()
+        repo.criarSubtarefa(cartaoId, "Passo 1")
+        repo.criarSubtarefa(cartaoId, "Passo 2")
+        repo.alternarSubtarefa(repo.listarSubtarefas(cartaoId)!![0].id)
+        repo.criarComentario(cartaoId, "Lembrar de ligar")
+        repo.criarAnexo(cartaoId, "doc.pdf", "application/pdf", byteArrayOf(9, 9))
+        val detalhe = repo.buscarCartaoDetalhe(cartaoId)!!
+        assertEquals("Tarefa", detalhe.titulo)
+        assertEquals(2, detalhe.subtarefas.size)
+        assertEquals(listOf("Lembrar de ligar"), detalhe.comentarios.map { it.texto })
+        assertEquals(listOf("doc.pdf"), detalhe.anexos.map { it.nome })
+        // O conteúdo do anexo NÃO vem no detalhe (só no download).
+        assertNull(repo.buscarCartaoDetalhe(9999))
     }
 }

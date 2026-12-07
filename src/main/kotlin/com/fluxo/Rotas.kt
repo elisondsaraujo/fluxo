@@ -1,10 +1,12 @@
 package com.fluxo
 
 import io.ktor.http.*
+import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.utils.io.*
 import kotlinx.serialization.SerializationException
 
 private const val COR_PADRAO = "#0079bf"
@@ -15,6 +17,26 @@ private suspend fun ApplicationCall.erro400(mensagem: String) =
 
 private suspend fun ApplicationCall.erro404(mensagem: String) =
     respond(HttpStatusCode.NotFound, ErroResposta(mensagem))
+
+/**
+ * Lê o canal em blocos de 8 KiB, devolvendo null quando o total
+ * passa do limite — o upload é abortado com 413 sem carregar um
+ * arquivo gigante inteiro na memória. O `forEachPart` do Ktor é
+ * suspend, então a leitura por `ByteReadChannel` funciona aqui.
+ */
+private suspend fun lerComLimite(canal: io.ktor.utils.io.ByteReadChannel, limite: Long): ByteArray? {
+    val saida = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0L
+    while (!canal.isClosedForRead) {
+        val lidos = canal.readAvailable(buffer)
+        if (lidos < 0) break
+        total += lidos
+        if (total > limite) return null
+        saida.write(buffer, 0, lidos)
+    }
+    return saida.toByteArray()
+}
 
 fun Application.rotasFluxo(repo: Repositorio, banco: Banco) {
     routing {
@@ -172,7 +194,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco) {
             get("/cartoes/{id}") {
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@get call.erro400("id inválido")
-                val cartao = repo.buscarCartao(id) ?: return@get call.erro404("cartão não encontrado")
+                val cartao = repo.buscarCartaoDetalhe(id) ?: return@get call.erro404("cartão não encontrado")
                 call.respond(cartao)
             }
 
@@ -228,6 +250,177 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco) {
                 val cartao = repo.moverCartao(id, corpo.colunaId, corpo.posicao)
                     ?: return@put call.erro404("cartão ou coluna não encontrado")
                 call.respond(cartao)
+            }
+
+            // ------------------------- Subtarefas -------------------------
+            get("/cartoes/{id}/subtarefas") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@get call.erro400("id inválido")
+                val lista = repo.listarSubtarefas(id) ?: return@get call.erro404("cartão não encontrado")
+                call.respond(lista)
+            }
+
+            post("/cartoes/{id}/subtarefas") {
+                val cartaoId = call.parameters["id"]?.toLongOrNull()
+                    ?: return@post call.erro400("id inválido")
+                val corpo = try {
+                    call.receive<CriarSubtarefaRequest>()
+                } catch (_: SerializationException) {
+                    return@post call.erro400("corpo inválido")
+                }
+                val titulo = Validacao.textoValido(corpo.titulo, Validacao.MAX_TITULO_SUBTAREFA)
+                    ?: return@post call.erro400("título da subtarefa é obrigatório (até ${Validacao.MAX_TITULO_SUBTAREFA} caracteres)")
+                val subtarefa = repo.criarSubtarefa(cartaoId, titulo)
+                    ?: return@post call.erro404("cartão não encontrado")
+                call.respond(HttpStatusCode.Created, subtarefa)
+            }
+
+            put("/subtarefas/{id}") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@put call.erro400("id inválido")
+                val corpo = try {
+                    call.receive<EditarSubtarefaRequest>()
+                } catch (_: SerializationException) {
+                    return@put call.erro400("corpo inválido")
+                }
+                val titulo = corpo.titulo?.let {
+                    Validacao.textoValido(it, Validacao.MAX_TITULO_SUBTAREFA)
+                        ?: return@put call.erro400("título inválido (até ${Validacao.MAX_TITULO_SUBTAREFA} caracteres)")
+                }
+                if (corpo.posicao != null && corpo.posicao < 0) {
+                    return@put call.erro400("posição inválida")
+                }
+                if (titulo == null && corpo.concluida == null && corpo.posicao == null) {
+                    return@put call.erro400("nada para alterar")
+                }
+                if (!repo.editarSubtarefa(id, titulo, corpo.concluida, corpo.posicao)) {
+                    return@put call.erro404("subtarefa não encontrada")
+                }
+                call.respond(HttpStatusCode.NoContent)
+            }
+
+            put("/subtarefas/{id}/alternar") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@put call.erro400("id inválido")
+                val subtarefa = repo.alternarSubtarefa(id)
+                    ?: return@put call.erro404("subtarefa não encontrada")
+                call.respond(subtarefa)
+            }
+
+            delete("/subtarefas/{id}") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@delete call.erro400("id inválido")
+                if (!repo.excluirSubtarefa(id)) return@delete call.erro404("subtarefa não encontrada")
+                call.respond(HttpStatusCode.NoContent)
+            }
+
+            // ------------------------- Comentários -------------------------
+            get("/cartoes/{id}/comentarios") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@get call.erro400("id inválido")
+                val lista = repo.listarComentarios(id) ?: return@get call.erro404("cartão não encontrado")
+                call.respond(lista)
+            }
+
+            post("/cartoes/{id}/comentarios") {
+                val cartaoId = call.parameters["id"]?.toLongOrNull()
+                    ?: return@post call.erro400("id inválido")
+                val corpo = try {
+                    call.receive<CriarComentarioRequest>()
+                } catch (_: SerializationException) {
+                    return@post call.erro400("corpo inválido")
+                }
+                val texto = Validacao.textoValido(corpo.texto, Validacao.MAX_COMENTARIO)
+                    ?: return@post call.erro400("comentário é obrigatório (até ${Validacao.MAX_COMENTARIO} caracteres)")
+                val comentario = repo.criarComentario(cartaoId, texto)
+                    ?: return@post call.erro404("cartão não encontrado")
+                call.respond(HttpStatusCode.Created, comentario)
+            }
+
+            delete("/comentarios/{id}") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@delete call.erro400("id inválido")
+                if (!repo.excluirComentario(id)) return@delete call.erro404("comentário não encontrado")
+                call.respond(HttpStatusCode.NoContent)
+            }
+
+            // ------------------------- Anexos -------------------------
+            get("/cartoes/{id}/anexos") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@get call.erro400("id inválido")
+                val lista = repo.listarAnexos(id) ?: return@get call.erro404("cartão não encontrado")
+                call.respond(lista)
+            }
+
+            post("/cartoes/{id}/anexos") {
+                val cartaoId = call.parameters["id"]?.toLongOrNull()
+                    ?: return@post call.erro400("id inválido")
+                if (repo.buscarCartao(cartaoId) == null) {
+                    return@post call.erro404("cartão não encontrado")
+                }
+                val multipart = try {
+                    call.receiveMultipart()
+                } catch (_: Exception) {
+                    return@post call.erro400("envio inválido (use multipart com o campo 'arquivo')")
+                }
+                var nome: String? = null
+                var tipoMime = "application/octet-stream"
+                var conteudo: ByteArray? = null
+                var grandeDemais = false
+                multipart.forEachPart { parte ->
+                    when (parte) {
+                        is PartData.FileItem -> {
+                            if (parte.name == "arquivo" && conteudo == null && !grandeDemais) {
+                                nome = parte.originalFileName?.trim()?.takeIf { it.isNotEmpty() }
+                                tipoMime = parte.contentType?.withoutParameters()?.toString()
+                                    ?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+                                conteudo = lerComLimite(parte.provider(), Validacao.MAX_ANEXO_BYTES)
+                                if (conteudo == null) grandeDemais = true
+                            }
+                            parte.release()
+                        }
+                        else -> parte.release()
+                    }
+                }
+                if (grandeDemais) {
+                    return@post call.respond(
+                        HttpStatusCode.PayloadTooLarge,
+                        ErroResposta("arquivo maior que 5 MB")
+                    )
+                }
+                // O `var` é mutado dentro do forEachPart, então o smart
+                // cast não vale: o Elvis aqui garante o tipo não-nulo.
+                val nomeArquivo = nome ?: return@post call.erro400("nenhum arquivo enviado (campo 'arquivo')")
+                val conteudoArquivo = conteudo ?: return@post call.erro400("nenhum arquivo enviado (campo 'arquivo')")
+                val anexo = try {
+                    repo.criarAnexo(cartaoId, nomeArquivo, tipoMime, conteudoArquivo)
+                } catch (e: IllegalStateException) {
+                    return@post call.erro400(e.message ?: "limite de anexos atingido")
+                } ?: return@post call.erro404("cartão não encontrado")
+                call.respond(HttpStatusCode.Created, anexo)
+            }
+
+            get("/anexos/{id}") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@get call.erro400("id inválido")
+                val anexo = repo.buscarAnexo(id) ?: return@get call.erro404("anexo não encontrado")
+                val nomeSeguro = anexo.nome
+                    .replace("\\", "_").replace("\"", "_")
+                    .replace("\r", "").replace("\n", "")
+                call.response.header(
+                    HttpHeaders.ContentDisposition,
+                    "attachment; filename=\"$nomeSeguro\""
+                )
+                val tipo = runCatching { ContentType.parse(anexo.tipoMime) }
+                    .getOrDefault(ContentType.Application.OctetStream)
+                call.respondBytes(anexo.conteudo, tipo)
+            }
+
+            delete("/anexos/{id}") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@delete call.erro400("id inválido")
+                if (!repo.excluirAnexo(id)) return@delete call.erro404("anexo não encontrado")
+                call.respond(HttpStatusCode.NoContent)
             }
         }
     }
