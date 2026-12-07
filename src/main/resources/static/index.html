@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Fluxo — Quadros Kanban</title>
 <script>
   // Tema aplicado antes da primeira pintura (evita flash do tema errado).
@@ -179,9 +179,13 @@
   .principal { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 
   /* ---------- Navbar (busca + sino + criar) ---------- */
+  /* min-width: 0 na navbar e na busca: sem isto o min-content da busca
+     (~286px, placeholder longo + input sem `size`) somado aos botões
+     (~466px no total) estourava a tela de 320px e o sino e o "+"
+     ficavam cortados (`.principal` tem overflow: hidden). */
   .navbar {
     display: flex; align-items: center; gap: 16px;
-    padding: 20px 24px 0; flex-shrink: 0; z-index: 20;
+    padding: 20px 24px 0; flex-shrink: 0; z-index: 20; min-width: 0;
   }
   .btn-menu-lateral {
     display: none; flex-shrink: 0; width: 44px; height: 44px;
@@ -191,7 +195,7 @@
     color: var(--color-text-primary); font-size: 18px;
   }
   .busca {
-    flex: 1; display: flex; align-items: center; gap: 10px;
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
     height: 52px; padding: 0 18px; position: relative;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
@@ -248,9 +252,14 @@
   .fundo-sidebar.aberto { display: block; }
 
   /* ---------- Barra do quadro ---------- */
+  /* overflow-x: auto na regra base é rede de segurança para janelas
+     estreitas de desktop (769–1024px), onde a quebra de linha do
+     celular não se aplica: a barra rola em vez de cortar o "Mais".
+     No desktop a scrollbar fica visível (nada escondido). */
   .barra-quadro {
     display: flex; align-items: center; gap: 14px;
     padding: 10px 12px 10px 20px; margin: 16px 24px 0; flex-shrink: 0;
+    overflow-x: auto;
     color: var(--color-text-primary);
     background-color: var(--color-surface-dark);
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
@@ -260,12 +269,17 @@
   }
   .barra-quadro .spacer { flex: 1; }
   .divisor-vertical { width: 1px; height: 28px; background: var(--borda-vidro); flex-shrink: 0; }
-  #area-nome-quadro { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  /* Piso de 120px no título: antes o `min-width: 0` deixava o flex
+     encolher o wrapper até ~0px no celular e o `<select>` transbordava
+     por baixo das cores. Agora o título encolhe no máximo até 120px
+     e o texto trunca com reticências (ver .seletor-quadro). */
+  #area-nome-quadro { display: flex; align-items: center; gap: 2px; min-width: 120px; }
   .seletor-quadro {
     appearance: none; -webkit-appearance: none;
     background: transparent; border: none; outline: none;
     font-size: 20px; font-weight: 700; color: var(--color-text-primary);
-    max-width: 300px; cursor: pointer; padding: 4px 2px;
+    max-width: 300px; width: 100%; min-width: 0; text-overflow: ellipsis;
+    cursor: pointer; padding: 4px 2px;
   }
   .seletor-quadro:hover { background: var(--hover); border-radius: 6px; }
   .chevron { color: var(--color-text-secondary); font-size: 14px; pointer-events: none; }
@@ -275,6 +289,7 @@
     background: var(--painel); color: var(--color-text-primary);
   }
   .cores { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+  #btn-cor-personalizada { flex-shrink: 0; } /* sem isto o "+" espremia em oval no celular */
   .cor-dot {
     width: 26px; height: 26px; border-radius: 50%;
     border: 2px solid rgba(255, 255, 255, 0.35); cursor: pointer; padding: 0;
@@ -292,6 +307,7 @@
     white-space: nowrap;
   }
   .btn:hover { background: var(--hover-forte); }
+  .barra-quadro .btn { flex-shrink: 0; } /* Compartilhar e Mais nunca espremem */
   .btn-primario { background: linear-gradient(120deg, var(--color-primary), var(--color-accent)); color: #fff; border-color: transparent; }
   .btn-primario:hover { background: linear-gradient(120deg, #fbbf24, var(--color-primary)); }
   .btn-perigo { background: #eb5a46; color: #fff; border-color: transparent; }
@@ -300,10 +316,24 @@
   .btn-neutro:hover { background: var(--hover-forte); }
 
   /* ---------- Quadro (área das colunas) ---------- */
+  /* padding-bottom de 76px + safe-area: folga para a tab bar flutuante
+     (48px de altura + 12/24px de respiro). Sem isto o último cartão
+     da coluna — e o botão "Adicionar lista" — ficavam cobertos por
+     ela. As colunas têm max-height: 100%, então terminam acima da
+     tab bar em vez de passar por baixo. */
   .quadro {
     flex: 1; display: flex; align-items: flex-start; gap: 24px;
-    padding: 16px 24px; overflow-x: auto; overflow-y: hidden;
+    padding: 16px 24px; padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    overflow-x: auto; overflow-y: hidden;
     background: transparent; min-height: 0;
+  }
+  /* Fade na borda direita quando há mais colunas à direita: a
+     scrollbar some no celular e só o "peek" da próxima coluna
+     avisava da rolagem. A classe é ligada/desligada por
+     atualizarFadeQuadro() (some ao chegar ao fim). */
+  .quadro.tem-rolagem-direita {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
   }
   .coluna {
     background-color: var(--color-surface-dark);
@@ -431,8 +461,10 @@
   .nova-lista .compositor-acoes { margin-top: 8px; }
 
   /* ---------- Visualização em lista ---------- */
+  /* Mesmo respiro da tab bar que o .quadro (ver comentário lá). */
   .lista-visao {
     flex: 1; overflow-y: auto; padding: 16px 24px; min-height: 0;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
     display: flex; flex-direction: column; gap: 16px;
   }
   .lista-grupo {
@@ -482,7 +514,7 @@
 
   /* ---------- Alternador de visualização ---------- */
   .alternador-visao {
-    position: fixed; right: 24px; bottom: 24px; z-index: 70;
+    position: fixed; right: calc(24px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 70;
     display: flex; gap: 4px; padding: 4px;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
@@ -619,7 +651,7 @@
 
   /* ---------- Toasts ---------- */
   .toasts {
-    position: fixed; left: calc(var(--sidebar-largura) + 24px); bottom: 24px;
+    position: fixed; left: calc(var(--sidebar-largura) + 24px); bottom: calc(24px + env(safe-area-inset-bottom));
     display: flex; flex-direction: column; gap: 8px; z-index: 80; max-width: min(420px, calc(100vw - 32px));
   }
   .toast {
@@ -710,24 +742,33 @@
   @media (max-width: 1024px) and (orientation: landscape) {
     .navbar { padding: 8px 12px 0; gap: 8px; }
     .barra-quadro { margin: 6px 12px 0; padding: 6px 8px 6px 12px; }
-    .quadro { padding: 8px 12px; gap: 12px; }
+    .quadro { padding: 8px 12px; gap: 12px; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
     .coluna-cabecalho { padding: 10px 12px 6px; }
     .modal-fundo { padding: 12px 8px 8px; }
   }
   @media (max-width: 768px) {
     .navbar { padding: 10px 12px 0; gap: 8px; }
-    /* A barra do quadro NÃO quebra em duas linhas no celular: fica
-       numa linha só e rola por dentro quando não cabe (era o
-       `flex-wrap: wrap` que quebrava o header nos prints). */
-    .barra-quadro { margin: 8px 12px 0; padding: 8px 8px 8px 12px; gap: 8px; flex-wrap: nowrap; overflow-x: auto; border-radius: var(--radius-md); scrollbar-width: none; }
-    .barra-quadro::-webkit-scrollbar { display: none; }
-    .seletor-quadro { max-width: 44vw; }
-    .quadro { display: flex; overflow-x: auto; gap: 12px; padding: 10px 12px; }
-    .coluna { flex: 0 0 280px; }
+    /* Barra do quadro no celular: QUEBRA em linhas em vez de rolar
+       por dentro. A rolagem interna escondia o problema real — o flex
+       encolhia o título até ~0px e as cores ficavam por cima do texto
+       — e a scrollbar escondida não avisava que a barra rolava, então
+       o "Mais" cortado parecia bug. Com a quebra, o título fica na
+       linha de cima (largura total, com reticências) e cores + ações
+       na de baixo, sempre visíveis e clicáveis. A quebra anterior
+       falhava porque o título não tinha piso mínimo nem os botões
+       flex-shrink: 0 (ver regra base) — agora tem. */
+    .barra-quadro { margin: 8px 12px 0; padding: 8px 8px 8px 12px; gap: 8px; flex-wrap: wrap; overflow-x: visible; border-radius: var(--radius-md); }
+    #area-nome-quadro { flex: 1 1 100%; }
+    .seletor-quadro { max-width: 100%; }
+    .cores { gap: 6px; flex-wrap: wrap; }
+    .barra-quadro .cor-dot { width: 24px; height: 24px; }
+    .barra-quadro .btn { padding: 10px 12px; }
+    .quadro { display: flex; overflow-x: auto; gap: 12px; padding: 10px 12px; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+    .coluna { flex: 0 0 280px; min-width: 280px; }
     .modelo-opcoes { grid-template-columns: 1fr; }
     .lista-linha .prazo { display: none; }
     .btn .rotulo-compartilhar { display: none; }
-    .alternador-visao { right: 12px; bottom: 12px; }
+    .alternador-visao { right: calc(12px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); }
     .modal-fundo { padding: 12px 8px 8px; }
     .modal { max-height: calc(100dvh - 24px); }
     .vazio, .busca-vazia { margin-left: 12px; margin-right: 12px; padding: 28px 18px; }
@@ -739,6 +780,10 @@
     .nova-lista { width: 272px; min-width: 272px; }
     .busca input { font-size: 16px; } /* sem zoom ao focar no iOS */
     .btn-circulo { width: 44px; height: 44px; }
+    .lista-visao { padding-left: 12px; padding-right: 12px; }
+    .rotulo-mais { display: none; } /* fica só o "···" (como o Compartilhar, que já é só ícone no celular) */
+    .arquivado-linha { gap: 8px; }
+    .arquivado-linha .info { white-space: normal; }
   }
 </style>
 </head>
@@ -869,7 +914,7 @@
         <span class="rotulo-compartilhar"> Compartilhar</span>
       </button>
       <span class="divisor-vertical" aria-hidden="true"></span>
-      <button class="btn" id="btn-mais" type="button" aria-haspopup="menu">··· Mais ⌄</button>
+      <button class="btn" id="btn-mais" type="button" aria-haspopup="menu" aria-label="Mais opções">··· <span class="rotulo-mais">Mais ⌄</span></button>
     </div>
 
     <main class="quadro" id="quadro"></main>
@@ -1649,7 +1694,17 @@ function renderizarQuadro() {
       quadroEl.appendChild(criarColunaEl(coluna, visiveis));
     }
     quadroEl.appendChild(criarBotaoNovaLista());
+    atualizarFadeQuadro();
   }
+}
+
+/* Indicativo de rolagem horizontal do Kanban: quando há mais colunas
+   à direita, a borda direita do quadro ganha um fade (classe
+   .tem-rolagem-direita); o fade some ao chegar ao fim. */
+function atualizarFadeQuadro() {
+  const podeRolar = quadroEl.scrollWidth > quadroEl.clientWidth + 4;
+  const noFim = quadroEl.scrollLeft + quadroEl.clientWidth >= quadroEl.scrollWidth - 4;
+  quadroEl.classList.toggle("tem-rolagem-direita", podeRolar && !noFim);
 }
 
 function coresDisponiveis() {
@@ -1987,7 +2042,7 @@ async function abrirPainelNotificacoes(ev) {
   document.body.appendChild(menu);
   const r = botao.getBoundingClientRect();
   menu.style.left = Math.max(8, Math.min(r.right - 300, window.innerWidth - 316)) + "px";
-  menu.style.top = (r.bottom + 6) + "px";
+  limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
 
@@ -2085,6 +2140,14 @@ function abrirCompositorLista(botao) {
 let menuAberto = null;
 function fecharMenu() { if (menuAberto) { menuAberto.remove(); menuAberto = null; } }
 
+/* O menu abre abaixo do botão que o chamou, mas nunca sai por baixo
+   da tela: perto do rodapé ele sobe o quanto for preciso (antes o
+   `top` era sempre `r.bottom + 6`, sem clamp vertical). */
+function limitarTopoMenu(menu, r) {
+  const altura = menu.offsetHeight || 0;
+  menu.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - altura - 8)) + "px";
+}
+
 function abrirMenuColuna(ev, coluna) {
   ev.stopPropagation();
   fecharMenu();
@@ -2140,7 +2203,7 @@ function abrirMenuColuna(ev, coluna) {
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
   menu.style.left = Math.min(r.left, window.innerWidth - 220) + "px";
-  menu.style.top = (r.bottom + 6) + "px";
+  limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
 
@@ -2175,7 +2238,7 @@ function abrirMenuCartao(ev, cartao) {
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
   menu.style.left = Math.max(8, Math.min(r.right - 200, window.innerWidth - 216)) + "px";
-  menu.style.top = (r.bottom + 6) + "px";
+  limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
 
@@ -2259,7 +2322,7 @@ function abrirMenuMais(ev) {
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
   menu.style.left = Math.max(8, Math.min(r.right - 200, window.innerWidth - 216)) + "px";
-  menu.style.top = (r.bottom + 6) + "px";
+  limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
 
@@ -2848,6 +2911,8 @@ $("#btn-compartilhar").addEventListener("click", abrirModalCompartilhar);
 $("#btn-copiar-link").addEventListener("click", copiarLink);
 $("#btn-fechar-compartilhar").addEventListener("click", fecharModalCompartilhar);
 $("#btn-mais").addEventListener("click", abrirMenuMais);
+quadroEl.addEventListener("scroll", atualizarFadeQuadro);
+window.addEventListener("resize", atualizarFadeQuadro);
 $("#btn-cor-personalizada").addEventListener("click", () => $("#input-cor").click());
 $("#input-cor").addEventListener("change", async (ev) => {
   const cor = ev.target.value.toLowerCase();
