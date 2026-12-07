@@ -135,10 +135,10 @@ private fun ApplicationCall.limparCookieStateOAuth() {
 private fun cookieStateConfere(cookie: String?, state: String?): Boolean =
     !cookie.isNullOrBlank() && !state.isNullOrBlank() && cookie == state
 
-private suspend fun ApplicationCall.limitarAuth(email: String): Boolean {
+private suspend fun ApplicationCall.limitarAuth(email: String, limitador: LimitadorRate): Boolean {
     val ip = ipCliente()
-    if (!RateLimit.tentar("auth:ip:$ip", 200, JANELA_AUTH_MS) ||
-        !RateLimit.tentar("auth:ip-email:$ip:${email.lowercase()}", 10, JANELA_AUTH_MS)
+    if (!limitador.tentar("auth:ip:$ip", 200, JANELA_AUTH_MS) ||
+        !limitador.tentar("auth:ip-email:$ip:${email.lowercase()}", 10, JANELA_AUTH_MS)
     ) {
         respond(
             HttpStatusCode.TooManyRequests,
@@ -149,8 +149,8 @@ private suspend fun ApplicationCall.limitarAuth(email: String): Boolean {
     return true
 }
 
-private suspend fun ApplicationCall.limitarOAuthInicio(): Boolean {
-    if (!RateLimit.tentar("auth:oauth-ip:${ipCliente()}", 200, JANELA_AUTH_MS)) {
+private suspend fun ApplicationCall.limitarOAuthInicio(limitador: LimitadorRate): Boolean {
+    if (!limitador.tentar("auth:oauth-ip:${ipCliente()}", 200, JANELA_AUTH_MS)) {
         respond(
             HttpStatusCode.TooManyRequests,
             ErroResposta("Muitas tentativas. Aguarde 15 minutos.")
@@ -197,7 +197,7 @@ private suspend fun registrarContaExistente(
     falhaEnvio(resultado)?.let { System.err.println("Falha no envio do código de cadastro: $it") }
 }
 
-fun Application.rotasAuth(repoAuth: RepositorioAuth) {
+fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
     val estadosOAuth = OAuthState(repoAuth)
     routing {
         route("/api/auth") {
@@ -220,7 +220,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                     )
                 }
                 val email = req.email.trim().lowercase()
-                if (!call.limitarAuth(email)) return@post
+                if (!call.limitarAuth(email, limitador)) return@post
                 if (!EmailUtil.sintaxeValida(email)) {
                     return@post call.respond(
                         HttpStatusCode.BadRequest, ErroResposta("Informe um e-mail válido.")
@@ -309,7 +309,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                     )
                 }
                 val email = req.email.trim().lowercase()
-                if (!call.limitarAuth(email)) return@post
+                if (!call.limitarAuth(email, limitador)) return@post
                 // Mensagem genérica de propósito: não revelar se o
                 // e-mail existe, se o código expirou ou se acabou as tentativas.
                 val generico = "Código inválido ou expirado."
@@ -337,7 +337,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                     )
                 }
                 val email = req.email.trim().lowercase()
-                if (!call.limitarAuth(email)) return@post
+                if (!call.limitarAuth(email, limitador)) return@post
                 // Bloqueio progressivo de login (DB-backed): 5/10/20
                 // falhas → 5/15/60 min. Resposta 429 genérica, sem
                 // revelar se a conta existe nem quanto falta.
@@ -391,7 +391,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                     )
                 }
                 val email = req.email.trim().lowercase()
-                if (!call.limitarAuth(email)) return@post
+                if (!call.limitarAuth(email, limitador)) return@post
                 // Resposta genérica de propósito: não revelar se o e-mail existe.
                 val generico = "Se houver um cadastro pendente para este e-mail, um novo código foi enviado."
                 val usuario = repoAuth.buscarUsuarioPorEmail(email)
@@ -430,7 +430,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                     )
                 }
                 val email = req.email.trim().lowercase()
-                if (!call.limitarAuth(email)) return@post
+                if (!call.limitarAuth(email, limitador)) return@post
                 val generico = MensagemResposta(
                     ok = true,
                     mensagem = "Se a conta existir, enviamos um código de redefinição de senha para este e-mail."
@@ -467,7 +467,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                     )
                 }
                 val email = req.email.trim().lowercase()
-                if (!call.limitarAuth(email)) return@post
+                if (!call.limitarAuth(email, limitador)) return@post
                 val generico = "Código inválido ou expirado."
                 // Tamanho da senha antes de qualquer consulta: mesma
                 // ordem do registrar (o erro é sobre a senha, não
@@ -585,7 +585,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                         ErroResposta("Login com Google não configurado. Defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET (ver README).")
                     )
                 }
-                if (!call.limitarOAuthInicio()) return@get
+                if (!call.limitarOAuthInicio(limitador)) return@get
                 val state = estadosOAuth.gerar()
                 // Vincula o state ao navegador: sem o cookie batendo
                 // com o state, o callback rejeita.
@@ -598,8 +598,8 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                 // Rate limit do callback (200/IP/15min, mesmo do
                 // /google): sem ele, o callback — que troca código com
                 // o Google e cria sessão — não tinha limite nenhum.
-                // Em memória (limitação conhecida do RateLimit).
-                if (!call.limitarOAuthInicio()) return@get
+                // DB-backed ([LimitadorRate], v7), como os demais.
+                if (!call.limitarOAuthInicio(limitador)) return@get
                 val code = call.request.queryParameters["code"]
                 val state = call.request.queryParameters["state"]
                 val erro = call.request.queryParameters["error"]

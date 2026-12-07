@@ -238,6 +238,9 @@ object Validacao {
     /** Teto do nome do arquivo: 255 caracteres. */
     const val MAX_NOME_ARQUIVO = 255
     const val MAX_ANEXOS_POR_CARTAO = 10
+    /** Paginação das listagens (`?limit=` e `?offset=`): padrão e teto. */
+    const val LIMITE_PADRAO_LISTA = 100
+    const val LIMITE_MAX_LISTA = 200
 
     val PRIORIDADES = setOf("baixa", "media", "alta")
 

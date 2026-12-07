@@ -31,7 +31,7 @@ sealed interface ConfigBanco {
  * simplifica as renumerações de posição — o padrão do Vendi provou
  * que o custo é desprezível para uso individual).
  *
- * Migrações: SQLite usa `PRAGMA user_version` (v6); Postgres usa a
+ * Migrações: SQLite usa `PRAGMA user_version` (v7); Postgres usa a
  * tabela `meta` (chave `versao`). O DDL é o mesmo modelo nos dois
  * dialetos — só muda a sintaxe de identidade/autoincremento.
  * v2 adiciona a flag `arquivado` em quadros (arquivamento sem apagar).
@@ -50,6 +50,9 @@ sealed interface ConfigBanco {
  * permitem reverter qualquer código vivo offline num vazamento do
  * banco). Linhas antigas ficam com salt NULL e continuam válidas
  * pelo hash sem salt até expirarem (no máximo 10 min).
+ * v7 cria `limites_rate` (contadores do rate limit, DB-backed para
+ * valer entre instâncias — o mapa em memória antigo
+ * zerava no restart e não valia entre containers; ver [LimitadorRate]).
  */
 class Banco(val config: ConfigBanco) {
     val modo: ModoBanco = when (config) {
@@ -332,6 +335,21 @@ class Banco(val config: ConfigBanco) {
                         )
                     }
                     stmt.executeUpdate("PRAGMA user_version = 6")
+                }
+            }
+            if (versao < 7) {
+                conexao.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        """
+                        CREATE TABLE IF NOT EXISTS limites_rate (
+                            chave TEXT PRIMARY KEY,
+                            contador INTEGER NOT NULL,
+                            inicio_ms INTEGER NOT NULL,
+                            janela_ms INTEGER NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    stmt.executeUpdate("PRAGMA user_version = 7")
                 }
             }
         }
@@ -638,6 +656,38 @@ class Banco(val config: ConfigBanco) {
                         try {
                             stmt.executeUpdate(
                                 "INSERT INTO meta (chave, valor) VALUES ('versao', '6')"
+                            )
+                        } catch (e: java.sql.SQLException) {
+                            if (e.sqlState != "23505") throw e
+                        }
+                    }
+                }
+            }
+            if (lerVersaoPostgres() < 7) {
+                conexao.createStatement().use { stmt ->
+                    // Mesmo padrão anti-corrida da v5/v6: dois containers
+                    // podem tentar criar a tabela ao mesmo tempo.
+                    try {
+                        stmt.executeUpdate(
+                            """
+                            CREATE TABLE IF NOT EXISTS limites_rate (
+                                chave TEXT PRIMARY KEY,
+                                contador INTEGER NOT NULL,
+                                inicio_ms BIGINT NOT NULL,
+                                janela_ms BIGINT NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                    } catch (e: java.sql.SQLException) {
+                        if (e.sqlState != "23505" && e.sqlState != "42P07") throw e
+                    }
+                    val atualizados7 = stmt.executeUpdate(
+                        "UPDATE meta SET valor = '7' WHERE chave = 'versao'"
+                    )
+                    if (atualizados7 == 0) {
+                        try {
+                            stmt.executeUpdate(
+                                "INSERT INTO meta (chave, valor) VALUES ('versao', '7')"
                             )
                         } catch (e: java.sql.SQLException) {
                             if (e.sqlState != "23505") throw e

@@ -18,14 +18,13 @@ private const val JANELA_ESCRITA_MS = 15L * 60 * 1000
  * Rate limit das rotas de escrita (criar/editar/apagar/mover/
  * duplicar/anexar/comentar): 300 req/15min por usuário + 200/IP/
  * 15min. Responde 429 quando estoura. GETs de leitura NÃO são
- * limitados. Em memória (limitação conhecida do [RateLimit]: zera no
- * restart e não vale entre instâncias — um rate limit distribuído
- * está PENDENTE para decisão).
+ * limitados. Os contadores vivem no banco ([LimitadorRate],
+ * migração v7) — valem entre instâncias e sobrevivem a restarts.
  */
-private suspend fun ApplicationCall.limitarEscrita(usuarioId: Long): Boolean {
+private suspend fun ApplicationCall.limitarEscrita(usuarioId: Long, limitador: LimitadorRate): Boolean {
     val ip = ipCliente()
-    if (!RateLimit.tentar("escrita:usuario:$usuarioId", 300, JANELA_ESCRITA_MS) ||
-        !RateLimit.tentar("escrita:ip:$ip", 200, JANELA_ESCRITA_MS)
+    if (!limitador.tentar("escrita:usuario:$usuarioId", 300, JANELA_ESCRITA_MS) ||
+        !limitador.tentar("escrita:ip:$ip", 200, JANELA_ESCRITA_MS)
     ) {
         respond(
             HttpStatusCode.TooManyRequests,
@@ -34,6 +33,26 @@ private suspend fun ApplicationCall.limitarEscrita(usuarioId: Long): Boolean {
         return false
     }
     return true
+}
+
+/** Header com o total da listagem (a resposta continua sendo o array — o frontend não muda). */
+private const val HEADER_TOTAL = "X-Total-Count"
+
+/**
+ * Lê `?limit=` e `?offset=` da query: padrão 100/0, teto 200.
+ * Retorna null quando inválido (a rota responde 400): texto
+ * não-numérico, limit menor que 1 ou offset negativo. Limit acima
+ * do teto é cortado para o teto, não é erro.
+ */
+private fun ApplicationCall.paginacao(): Pair<Int, Int>? {
+    val limitParam = request.queryParameters["limit"]
+    val offsetParam = request.queryParameters["offset"]
+    val limit = if (limitParam == null) Validacao.LIMITE_PADRAO_LISTA
+        else limitParam.toIntOrNull() ?: return null
+    val offset = if (offsetParam == null) 0
+        else offsetParam.toIntOrNull() ?: return null
+    if (limit < 1 || offset < 0) return null
+    return minOf(limit, Validacao.LIMITE_MAX_LISTA) to offset
 }
 
 /** 400 com mensagem — o frontend mostra o texto no toast. */
@@ -63,7 +82,7 @@ private suspend fun lerComLimite(canal: io.ktor.utils.io.ByteReadChannel, limite
     return saida.toByteArray()
 }
 
-fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: RepositorioAuth) {
+fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: RepositorioAuth, limitador: LimitadorRate) {
     routing {
         get("/health") {
             if (banco.ping()) {
@@ -77,19 +96,25 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
             // ------------------------- Quadros -------------------------
             get("/quadros") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@get
-                call.respond(repo.listarQuadrosPara(usuarioId))
+                val (limit, offset) = call.paginacao()
+                    ?: return@get call.erro400("limit e offset devem ser inteiros (limit de 1 a 200, offset a partir de 0)")
+                call.response.header(HEADER_TOTAL, repo.contarQuadrosPorArquivado(false, usuarioId).toString())
+                call.respond(repo.listarQuadrosPara(usuarioId, limit, offset))
             }
 
             // Literal antes de "/quadros/{id}": senão "arquivados"
             // cairia no parâmetro e viraria 400.
             get("/quadros/arquivados") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@get
-                call.respond(repo.listarArquivadosPara(usuarioId))
+                val (limit, offset) = call.paginacao()
+                    ?: return@get call.erro400("limit e offset devem ser inteiros (limit de 1 a 200, offset a partir de 0)")
+                call.response.header(HEADER_TOTAL, repo.contarQuadrosPorArquivado(true, usuarioId).toString())
+                call.respond(repo.listarArquivadosPara(usuarioId, limit, offset))
             }
 
             post("/quadros") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
-                if (!call.limitarEscrita(usuarioId)) return@post
+                if (!call.limitarEscrita(usuarioId, limitador)) return@post
                 val corpo = try {
                     call.receive<CriarQuadroRequest>()
                 } catch (_: SerializationException) {
@@ -118,7 +143,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             put("/quadros/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
-                if (!call.limitarEscrita(usuarioId)) return@put
+                if (!call.limitarEscrita(usuarioId, limitador)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -150,7 +175,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             post("/quadros/{id}/duplicar") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
-                if (!call.limitarEscrita(usuarioId)) return@post
+                if (!call.limitarEscrita(usuarioId, limitador)) return@post
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val copia = repo.duplicarQuadroPara(id, usuarioId)
@@ -160,7 +185,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             delete("/quadros/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
-                if (!call.limitarEscrita(usuarioId)) return@delete
+                if (!call.limitarEscrita(usuarioId, limitador)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 if (!repo.quadroPertenceA(id, usuarioId)) {
@@ -173,7 +198,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
             // ------------------------- Colunas -------------------------
             post("/quadros/{id}/colunas") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
-                if (!call.limitarEscrita(usuarioId)) return@post
+                if (!call.limitarEscrita(usuarioId, limitador)) return@post
                 val quadroId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val corpo = try {
@@ -193,7 +218,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             put("/colunas/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
-                if (!call.limitarEscrita(usuarioId)) return@put
+                if (!call.limitarEscrita(usuarioId, limitador)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -219,7 +244,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             delete("/colunas/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
-                if (!call.limitarEscrita(usuarioId)) return@delete
+                if (!call.limitarEscrita(usuarioId, limitador)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDaColuna(id)
@@ -233,7 +258,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
             // ------------------------- Cartões -------------------------
             post("/colunas/{id}/cartoes") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
-                if (!call.limitarEscrita(usuarioId)) return@post
+                if (!call.limitarEscrita(usuarioId, limitador)) return@post
                 val colunaId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val corpo = try {
@@ -273,7 +298,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             put("/cartoes/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
-                if (!call.limitarEscrita(usuarioId)) return@put
+                if (!call.limitarEscrita(usuarioId, limitador)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -312,7 +337,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             delete("/cartoes/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
-                if (!call.limitarEscrita(usuarioId)) return@delete
+                if (!call.limitarEscrita(usuarioId, limitador)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDoCartao(id)
@@ -325,7 +350,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             put("/cartoes/{id}/mover") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
-                if (!call.limitarEscrita(usuarioId)) return@put
+                if (!call.limitarEscrita(usuarioId, limitador)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -359,13 +384,16 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@get call.erro404("cartão não encontrado")
                 }
-                val lista = repo.listarSubtarefas(id) ?: return@get call.erro404("cartão não encontrado")
+                val (limit, offset) = call.paginacao()
+                    ?: return@get call.erro400("limit e offset devem ser inteiros (limit de 1 a 200, offset a partir de 0)")
+                val lista = repo.listarSubtarefas(id, limit, offset) ?: return@get call.erro404("cartão não encontrado")
+                call.response.header(HEADER_TOTAL, repo.contarSubtarefas(id).toString())
                 call.respond(lista)
             }
 
             post("/cartoes/{id}/subtarefas") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
-                if (!call.limitarEscrita(usuarioId)) return@post
+                if (!call.limitarEscrita(usuarioId, limitador)) return@post
                 val cartaoId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val corpo = try {
@@ -386,7 +414,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             put("/subtarefas/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
-                if (!call.limitarEscrita(usuarioId)) return@put
+                if (!call.limitarEscrita(usuarioId, limitador)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val corpo = try {
@@ -416,7 +444,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             put("/subtarefas/{id}/alternar") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
-                if (!call.limitarEscrita(usuarioId)) return@put
+                if (!call.limitarEscrita(usuarioId, limitador)) return@put
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@put call.erro400("id inválido")
                 val quadroId = repo.quadroIdDaSubtarefa(id)
@@ -430,7 +458,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             delete("/subtarefas/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
-                if (!call.limitarEscrita(usuarioId)) return@delete
+                if (!call.limitarEscrita(usuarioId, limitador)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDaSubtarefa(id)
@@ -450,13 +478,16 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@get call.erro404("cartão não encontrado")
                 }
-                val lista = repo.listarComentarios(id) ?: return@get call.erro404("cartão não encontrado")
+                val (limit, offset) = call.paginacao()
+                    ?: return@get call.erro400("limit e offset devem ser inteiros (limit de 1 a 200, offset a partir de 0)")
+                val lista = repo.listarComentarios(id, limit, offset) ?: return@get call.erro404("cartão não encontrado")
+                call.response.header(HEADER_TOTAL, repo.contarComentarios(id).toString())
                 call.respond(lista)
             }
 
             post("/cartoes/{id}/comentarios") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
-                if (!call.limitarEscrita(usuarioId)) return@post
+                if (!call.limitarEscrita(usuarioId, limitador)) return@post
                 val cartaoId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val corpo = try {
@@ -477,7 +508,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             delete("/comentarios/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
-                if (!call.limitarEscrita(usuarioId)) return@delete
+                if (!call.limitarEscrita(usuarioId, limitador)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDoComentario(id)
@@ -497,13 +528,16 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
                     return@get call.erro404("cartão não encontrado")
                 }
-                val lista = repo.listarAnexos(id) ?: return@get call.erro404("cartão não encontrado")
+                val (limit, offset) = call.paginacao()
+                    ?: return@get call.erro400("limit e offset devem ser inteiros (limit de 1 a 200, offset a partir de 0)")
+                val lista = repo.listarAnexos(id, limit, offset) ?: return@get call.erro404("cartão não encontrado")
+                call.response.header(HEADER_TOTAL, repo.contarAnexos(id).toString())
                 call.respond(lista)
             }
 
             post("/cartoes/{id}/anexos") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
-                if (!call.limitarEscrita(usuarioId)) return@post
+                if (!call.limitarEscrita(usuarioId, limitador)) return@post
                 val cartaoId = call.parameters["id"]?.toLongOrNull()
                     ?: return@post call.erro400("id inválido")
                 val quadroId = repo.quadroIdDoCartao(cartaoId)
@@ -612,7 +646,7 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
 
             delete("/anexos/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
-                if (!call.limitarEscrita(usuarioId)) return@delete
+                if (!call.limitarEscrita(usuarioId, limitador)) return@delete
                 val id = call.parameters["id"]?.toLongOrNull()
                     ?: return@delete call.erro400("id inválido")
                 val quadroId = repo.quadroIdDoAnexo(id)

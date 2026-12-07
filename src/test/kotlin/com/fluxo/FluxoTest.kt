@@ -32,12 +32,12 @@ class FluxoTest {
     // ------------------------- Banco / migração -------------------------
 
     @Test
-    fun `migracao cria tabelas e marca user_version 6`() {
+    fun `migracao cria tabelas e marca user_version 7`() {
         assertTrue(banco.ping())
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("PRAGMA user_version").use { rs ->
                 assertTrue(rs.next())
-                assertEquals(6, rs.getInt(1))
+                assertEquals(7, rs.getInt(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -55,6 +55,18 @@ class FluxoTest {
                 assertTrue(rs.next())
                 assertEquals(5, rs.getInt(1))
             }
+            // Tabela do rate limit distribuído (v7).
+            stmt.executeQuery(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'limites_rate'"
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(1, rs.getInt(1))
+            }
+            stmt.executeQuery("PRAGMA table_info(limites_rate)").use { rs ->
+                val colunas = mutableListOf<String>()
+                while (rs.next()) colunas += rs.getString("name")
+                assertEquals(listOf("chave", "contador", "inicio_ms", "janela_ms"), colunas)
+            }
             stmt.executeQuery("PRAGMA table_info(quadros)").use { rs ->
                 val colunas = mutableListOf<String>()
                 while (rs.next()) colunas += rs.getString("name")
@@ -64,7 +76,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v1 para v6 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao v1 para v7 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v1-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -98,7 +110,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(6, rs.getInt(1))
+                        assertEquals(7, rs.getInt(1))
                     }
                 }
                 val lista = repoV3.listarQuadros()
@@ -114,7 +126,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v2 para v6 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao v2 para v7 cria tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v2-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -155,7 +167,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(6, rs.getInt(1))
+                        assertEquals(7, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -593,7 +605,7 @@ class FluxoTest {
     // ------------------------- Auth — migração v4 -------------------------
 
     @Test
-    fun `migracao v3 para v6 cria tabelas de auth e coluna usuario_id sem perder dados`() {
+    fun `migracao v3 para v7 cria tabelas de auth e coluna usuario_id sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v3-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -654,7 +666,7 @@ class FluxoTest {
                 bancoV4.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(6, rs.getInt(1))
+                        assertEquals(7, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -754,7 +766,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v4 para v6 cria oauth_states sem perder dados`() {
+    fun `migracao v4 para v7 cria oauth_states sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v4-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -826,7 +838,7 @@ class FluxoTest {
                 bancoV5.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(6, rs.getInt(1))
+                        assertEquals(7, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -1277,17 +1289,111 @@ class FluxoTest {
 
     @Test
     fun `rate limit bloqueia apos o teto e libera apos a janela`() {
-        kotlinx.coroutines.runBlocking {
-            val chave = "teste-rate-${System.nanoTime()}"
-            assertTrue(RateLimit.tentar(chave, 2, 60_000))
-            assertTrue(RateLimit.tentar(chave, 2, 60_000))
-            assertFalse(RateLimit.tentar(chave, 2, 60_000))
-            // Janela curta: expira e libera de novo.
-            val chaveCurta = "teste-rate-curto-${System.nanoTime()}"
-            assertTrue(RateLimit.tentar(chaveCurta, 1, 1))
-            Thread.sleep(5)
-            assertTrue(RateLimit.tentar(chaveCurta, 1, 1))
+        val limitador = LimitadorRate(banco)
+        val chave = "teste-rate-${System.nanoTime()}"
+        assertTrue(limitador.tentar(chave, 2, 60_000))
+        assertTrue(limitador.tentar(chave, 2, 60_000))
+        assertFalse(limitador.tentar(chave, 2, 60_000))
+        // Janela curta: expira e libera de novo.
+        val chaveCurta = "teste-rate-curto-${System.nanoTime()}"
+        assertTrue(limitador.tentar(chaveCurta, 1, 1))
+        Thread.sleep(5)
+        assertTrue(limitador.tentar(chaveCurta, 1, 1))
+    }
+
+    @Test
+    fun `rate limit e compartilhado entre instancias no mesmo banco`() {
+        // Duas instâncias do limitador sobre o MESMO banco (como dois
+        // containers da Vercel sobre o mesmo Postgres) enxergam o
+        // mesmo contador: a segunda não ganha um balde novo.
+        val primeira = LimitadorRate(banco)
+        val segunda = LimitadorRate(banco)
+        val chave = "teste-rate-2inst-${System.nanoTime()}"
+        assertTrue(primeira.tentar(chave, 2, 60_000))
+        assertTrue(segunda.tentar(chave, 2, 60_000))
+        assertFalse(primeira.tentar(chave, 2, 60_000))
+        assertFalse(segunda.tentar(chave, 2, 60_000))
+    }
+
+    @Test
+    fun `rate limit expira linhas e o expurgo as remove`() {
+        val limitador = LimitadorRate(banco)
+        val chave = "teste-rate-expurgo-${System.nanoTime()}"
+        assertTrue(limitador.tentar(chave, 1, 1))
+        Thread.sleep(5)
+        // A janela expirou: a próxima tentativa recomeça o contador...
+        assertTrue(limitador.tentar(chave, 1, 1))
+        // ...e o expurgo remove a linha quando a janela passa.
+        limitador.expurgarExpirados(System.currentTimeMillis() + 60_000)
+        banco.conexao.createStatement().use { stmt ->
+            stmt.executeQuery("SELECT COUNT(*) FROM limites_rate WHERE chave = '$chave'").use { rs ->
+                assertTrue(rs.next())
+                assertEquals(0, rs.getInt(1))
+            }
         }
+    }
+
+    // ------------------------- Paginação -------------------------
+
+    @Test
+    fun `listar quadros pagina com limit e offset e conta o total`() {
+        val usuarioId = 1L
+        repeat(5) { i -> repo.criarQuadroPara(usuarioId, "Q$i", "branco", "#0079bf") }
+        assertEquals(5, repo.contarQuadrosPorArquivado(false, usuarioId))
+        val pagina1 = repo.listarQuadrosPara(usuarioId, limit = 2, offset = 0)
+        assertEquals(listOf("Q0", "Q1"), pagina1.map { it.nome })
+        val pagina2 = repo.listarQuadrosPara(usuarioId, limit = 2, offset = 2)
+        assertEquals(listOf("Q2", "Q3"), pagina2.map { it.nome })
+        val pagina3 = repo.listarQuadrosPara(usuarioId, limit = 2, offset = 4)
+        assertEquals(listOf("Q4"), pagina3.map { it.nome })
+        // Offset além do total: página vazia, sem erro.
+        assertTrue(repo.listarQuadrosPara(usuarioId, limit = 2, offset = 10).isEmpty())
+        // Sem parâmetros: o padrão devolve tudo (5 < 100).
+        assertEquals(5, repo.listarQuadrosPara(usuarioId).size)
+    }
+
+    @Test
+    fun `listar subtarefas comentarios e anexos paginam com total`() {
+        val quadro = repo.criarQuadro("Q", "branco", "#0079bf")
+        val colunaId = quadro.colunas[0].id
+        val cartao = repo.criarCartao(colunaId, "T", "", "media", null)!!
+        repeat(5) { i -> repo.criarSubtarefa(cartao.id, "Passo $i") }
+        repeat(3) { i -> repo.criarComentario(cartao.id, "C$i") }
+        assertEquals(5, repo.contarSubtarefas(cartao.id))
+        assertEquals(3, repo.contarComentarios(cartao.id))
+        assertEquals(listOf("Passo 0", "Passo 1"), repo.listarSubtarefas(cartao.id, limit = 2, offset = 0)!!.map { it.titulo })
+        assertEquals(listOf("Passo 2", "Passo 3", "Passo 4"), repo.listarSubtarefas(cartao.id, limit = 3, offset = 2)!!.map { it.titulo })
+        assertEquals(listOf("C1", "C2"), repo.listarComentarios(cartao.id, limit = 2, offset = 1)!!.map { it.texto })
+        // Cartão inexistente continua null, mesmo com paginação.
+        assertNull(repo.listarSubtarefas(9999, limit = 2, offset = 0))
+        assertNull(repo.listarComentarios(9999, limit = 2, offset = 0))
+        assertNull(repo.listarAnexos(9999, limit = 2, offset = 0))
+    }
+
+    @Test
+    fun `buscar quadro traz todas as colunas e cartoes em ordem`() {
+        // Regressão do fim do N+1 (colunas → cartões numa só consulta):
+        // 3 colunas × 3 cartões, com a ordem de posição preservada.
+        val quadro = repo.criarQuadro("Q", "branco", "#0079bf")
+        for (coluna in quadro.colunas) {
+            repeat(3) { i -> repo.criarCartao(coluna.id, "C${coluna.posicao}-$i", "", "media", null) }
+        }
+        // Marca uma subtarefa para conferir as contagens do cartão.
+        val primeiroCartao = repo.buscarQuadro(quadro.id)!!.colunas[0].cartoes[0]
+        repo.criarSubtarefa(primeiroCartao.id, "Passo 1")
+        val carregado = repo.buscarQuadro(quadro.id)!!
+        assertEquals(3, carregado.colunas.size)
+        for ((indice, coluna) in carregado.colunas.withIndex()) {
+            assertEquals(3, coluna.cartoes.size)
+            assertEquals((0..2).map { "C$indice-$it" }, coluna.cartoes.map { it.titulo })
+            assertEquals(listOf(0, 1, 2), coluna.cartoes.map { it.posicao })
+        }
+        val comSub = carregado.colunas[0].cartoes[0]
+        assertEquals(1, comSub.subtarefasTotal)
+        assertEquals(0, comSub.subtarefasConcluidas)
+        // Coluna vazia não some: o quadro novo tem 3 colunas.
+        val vazio = repo.criarQuadro("V", "branco", "#0079bf")
+        assertEquals(listOf(0, 0, 0), repo.buscarQuadro(vazio.id)!!.colunas.map { it.cartoes.size })
     }
 
     // ------------------------- Páginas legais -------------------------

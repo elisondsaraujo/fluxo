@@ -6,7 +6,6 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.Hashtable
-import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import javax.naming.directory.InitialDirContext
@@ -205,51 +204,104 @@ object EmailUtil {
     }
 }
 
-/** Rate limiting simples em memória (sem libs). */
-object RateLimit {
-    private data class Janela(var contador: Int, var inicioMs: Long, val janelaMs: Long)
-    private val janelas = ConcurrentHashMap<String, Janela>()
-
+/**
+ * Rate limiting DB-backed (migração v7): os contadores vivem na
+ * tabela `limites_rate`, não em memória. Na Vercel cada instância
+ * tinha o seu próprio mapa em memória — um atacante distribuía
+ * requisições entre instâncias e contornava os limites, e restarts
+ * zeravam tudo. No banco, qualquer instância vê o mesmo contador.
+ * A trava global do banco serializa o check-and-increment (o app já
+ * usa uma única conexão), então não precisa de sintaxe de upsert por
+ * dialeto — funciona igual em SQLite, Postgres e H2.
+ *
+ * A janela guardada é a da primeira gravação da chave: se a mesma
+ * chave for usada com janelas diferentes, a expiração segue a janela
+ * guardada até a janela virar. Na prática cada chave tem uma janela
+ * fixa (auth, escrita, oauth), então isso não acontece.
+ */
+class LimitadorRate(private val banco: Banco) {
     /** Última varredura de expurgo (amortizada: no máximo 1 por minuto). */
     private val ultimaVarreduraMs = java.util.concurrent.atomic.AtomicLong(0)
 
-    /** Quantas varreduras de expurgo já rodaram — usado pelos testes. */
-    @Volatile
-    var totalVarreduras: Long = 0
-        private set
-
     /**
      * Retorna true se a tentativa é permitida (e a registra) ou false se a
-     * chave já estourou [maxTentativas] dentro de [janelaMs]. O mapa zera
-     * no restart — aceito, porque o rate limit é proteção, não dado.
+     * chave já estourou [maxTentativas] dentro de [janelaMs]. Chave nova
+     * ou com a janela expirada recomeça do 1.
      */
     fun tentar(chave: String, maxTentativas: Int, janelaMs: Long): Boolean {
         val agora = System.currentTimeMillis()
-        val ultimo = ultimaVarreduraMs.get()
-        if (agora - ultimo >= 60_000 && ultimaVarreduraMs.compareAndSet(ultimo, agora)) {
-            expurgarExpirados(agora)
+        synchronized(banco.trava) {
+            val ultimo = ultimaVarreduraMs.get()
+            if (agora - ultimo >= 60_000 && ultimaVarreduraMs.compareAndSet(ultimo, agora)) {
+                expurgarExpirados(agora)
+            }
+            banco.conexao.prepareStatement(
+                "SELECT contador, inicio_ms, janela_ms FROM limites_rate WHERE chave = ?"
+            ).use { stmt ->
+                stmt.setString(1, chave)
+                stmt.executeQuery().use { rs ->
+                    if (!rs.next()) {
+                        inserir(chave, agora, janelaMs)
+                        return true
+                    }
+                    val contador = rs.getInt("contador")
+                    val inicioMs = rs.getLong("inicio_ms")
+                    val janelaGuardada = rs.getLong("janela_ms")
+                    if (agora - inicioMs >= janelaGuardada) {
+                        atualizar(chave, 1, agora, janelaMs)
+                        return true
+                    }
+                    val novo = contador + 1
+                    atualizarContador(chave, novo)
+                    return novo <= maxTentativas
+                }
+            }
         }
-        val janela = janelas.compute(chave) { _, atual ->
-            if (atual == null || agora - atual.inicioMs >= janelaMs) Janela(1, agora, janelaMs)
-            else atual.copy(contador = atual.contador + 1)
-        }!!
-        return janela.contador <= maxTentativas
+    }
+
+    private fun inserir(chave: String, agora: Long, janelaMs: Long) {
+        banco.conexao.prepareStatement(
+            "INSERT INTO limites_rate (chave, contador, inicio_ms, janela_ms) VALUES (?, 1, ?, ?)"
+        ).use { stmt ->
+            stmt.setString(1, chave)
+            stmt.setLong(2, agora)
+            stmt.setLong(3, janelaMs)
+            stmt.executeUpdate()
+        }
+    }
+
+    private fun atualizar(chave: String, contador: Int, inicioMs: Long, janelaMs: Long) {
+        banco.conexao.prepareStatement(
+            "UPDATE limites_rate SET contador = ?, inicio_ms = ?, janela_ms = ? WHERE chave = ?"
+        ).use { stmt ->
+            stmt.setInt(1, contador)
+            stmt.setLong(2, inicioMs)
+            stmt.setLong(3, janelaMs)
+            stmt.setString(4, chave)
+            stmt.executeUpdate()
+        }
+    }
+
+    private fun atualizarContador(chave: String, contador: Int) {
+        banco.conexao.prepareStatement(
+            "UPDATE limites_rate SET contador = ? WHERE chave = ?"
+        ).use { stmt ->
+            stmt.setInt(1, contador)
+            stmt.setString(2, chave)
+            stmt.executeUpdate()
+        }
     }
 
     /** Remove as janelas cuja validade já passou. */
     fun expurgarExpirados(agoraMs: Long = System.currentTimeMillis()) {
-        totalVarreduras++
-        janelas.entries.removeIf { agoraMs - it.value.inicioMs >= it.value.janelaMs }
-    }
-
-    /** Quantas chaves estão guardadas — usado pelos testes. */
-    fun tamanho(): Int = janelas.size
-
-    /** Só para testes. */
-    fun limpar() {
-        janelas.clear()
-        totalVarreduras = 0
-        ultimaVarreduraMs.set(0)
+        synchronized(banco.trava) {
+            banco.conexao.prepareStatement(
+                "DELETE FROM limites_rate WHERE inicio_ms + janela_ms <= ?"
+            ).use { stmt ->
+                stmt.setLong(1, agoraMs)
+                stmt.executeUpdate()
+            }
+        }
     }
 }
 

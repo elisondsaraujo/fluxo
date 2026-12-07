@@ -39,13 +39,13 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres cria tabelas e marca versao 6 em meta`() {
+    fun `migracao postgres cria tabelas e marca versao 7 em meta`() {
         assertTrue(banco.ping())
         assertEquals(ModoBanco.POSTGRES, banco.modo)
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                 assertTrue(rs.next())
-                assertEquals("6", rs.getString(1))
+                assertEquals("7", rs.getString(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.tables " +
@@ -55,13 +55,20 @@ class FluxoPostgresTest {
                 assertEquals(3, rs.getInt(1))
             }
             // Tabelas de auth (v4), states OAuth (v5) e tentativas de
-            // login (v6).
+            // login (v7).
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.tables " +
                     "WHERE table_name IN ('usuarios', 'sessoes', 'codigos_verificacao', 'oauth_states', 'tentativas_login')"
             ).use { rs ->
                 assertTrue(rs.next())
                 assertEquals(5, rs.getInt(1))
+            }
+            // Tabela do rate limit distribuído (v7).
+            stmt.executeQuery(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'limites_rate'"
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(1, rs.getInt(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.columns " +
@@ -74,7 +81,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v1 para v6 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v1 para v7 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         // Banco v1 montado à mão (DDL antigo + meta '1'); o H2 em
         // memória sobrevive entre conexões com DB_CLOSE_DELAY=-1.
         val url = "jdbc:h2:mem:fluxo_pg_v1_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
@@ -112,7 +119,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("6", rs.getString(1))
+                    assertEquals("7", rs.getString(1))
                 }
             }
             val lista = repoV3.listarQuadros()
@@ -125,7 +132,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v2 para v6 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v2 para v7 cria tabelas de tarefas sem perder dados`() {
         // Banco v2 montado à mão (DDL com arquivado + meta '2').
         val url = "jdbc:h2:mem:fluxo_pg_v2_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
@@ -169,7 +176,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("6", rs.getString(1))
+                    assertEquals("7", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +
@@ -428,7 +435,7 @@ class FluxoPostgresTest {
     // ------------------------- Auth (v4) no Postgres -------------------------
 
     @Test
-    fun `migracao postgres v3 para v6 cria tabelas de auth e usuario_id sem perder dados`() {
+    fun `migracao postgres v3 para v7 cria tabelas de auth e usuario_id sem perder dados`() {
         val url = "jdbc:h2:mem:fluxo_pg_v3_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
             conn.createStatement().use { stmt ->
@@ -491,7 +498,7 @@ class FluxoPostgresTest {
             bancoV4.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("6", rs.getString(1))
+                    assertEquals("7", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +
@@ -525,6 +532,106 @@ class FluxoPostgresTest {
             assertEquals(usuarioId, repoAuthV4.buscarSessao(token)!!.usuarioId)
         } finally {
             bancoV4.fechar()
+        }
+    }
+
+    @Test
+    fun `migracao postgres v6 para v7 cria limites_rate sem perder dados`() {
+        // Banco v6 montado à mão (DDL da v6 + meta '6'); a v7 só
+        // adiciona a tabela do rate limit — nada mais muda.
+        val url = "jdbc:h2:mem:fluxo_pg_v6_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
+        java.sql.DriverManager.getConnection(url).use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.executeUpdate(
+                    "CREATE TABLE meta (chave TEXT PRIMARY KEY, valor TEXT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE quadros (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "nome TEXT NOT NULL, cor TEXT NOT NULL DEFAULT '#0079bf', " +
+                        "arquivado INTEGER NOT NULL DEFAULT 0, usuario_id BIGINT, created_at BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE colunas (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "quadro_id BIGINT NOT NULL REFERENCES quadros(id) ON DELETE CASCADE, " +
+                        "nome TEXT NOT NULL, posicao INTEGER NOT NULL, created_at BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE cartoes (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "coluna_id BIGINT NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                        "titulo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', " +
+                        "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
+                        "posicao INTEGER NOT NULL, created_at BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE subtarefas (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "cartao_id BIGINT NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                        "titulo TEXT NOT NULL, concluida INTEGER NOT NULL DEFAULT 0, " +
+                        "posicao INTEGER NOT NULL, created_at BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE comentarios (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "cartao_id BIGINT NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                        "texto TEXT NOT NULL, created_at BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE anexos (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "cartao_id BIGINT NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                        "nome TEXT NOT NULL, tipo_mime TEXT NOT NULL DEFAULT 'application/octet-stream', " +
+                        "tamanho BIGINT NOT NULL, conteudo BYTEA NOT NULL, created_at BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE usuarios (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "email TEXT NOT NULL UNIQUE, nome TEXT, senha_hash TEXT, " +
+                        "provider TEXT NOT NULL DEFAULT 'email', provider_id TEXT, " +
+                        "email_verificado INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, " +
+                        "UNIQUE(provider, provider_id))"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE sessoes (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "usuario_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, " +
+                        "token_hash TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, expira_em BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE codigos_verificacao (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "email TEXT NOT NULL, codigo_hash TEXT NOT NULL, salt TEXT, " +
+                        "tentativas INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, expira_em BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE oauth_states (state_hash TEXT PRIMARY KEY, criado_em BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE tentativas_login (email_hash TEXT PRIMARY KEY, " +
+                        "falhas INTEGER NOT NULL DEFAULT 0, bloqueado_ate BIGINT NOT NULL DEFAULT 0, " +
+                        "atualizado_em BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate("INSERT INTO meta (chave, valor) VALUES ('versao', '6')")
+                stmt.executeUpdate(
+                    "INSERT INTO quadros (nome, cor, arquivado, created_at) VALUES ('Antigo', '#0079bf', 0, 1)"
+                )
+            }
+        }
+        val bancoV7 = Banco.postgres(url)
+        try {
+            bancoV7.conexao.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("7", rs.getString(1))
+                }
+                stmt.executeQuery(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'limites_rate'"
+                ).use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(1, rs.getInt(1))
+                }
+            }
+            // Dados preservados e o limitador funciona no banco migrado.
+            assertEquals("Antigo", Repositorio(bancoV7).buscarQuadro(1)!!.nome)
+            val limitador = LimitadorRate(bancoV7)
+            val chave = "teste-migracao-v7-${UUID.randomUUID()}"
+            assertTrue(limitador.tentar(chave, 1, 60_000))
+            assertFalse(limitador.tentar(chave, 1, 60_000))
+        } finally {
+            bancoV7.fechar()
         }
     }
 

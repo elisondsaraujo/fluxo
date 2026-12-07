@@ -114,17 +114,45 @@ class Repositorio(private val banco: Banco) {
     fun listarQuadros(): List<QuadroResumo> = listarQuadrosPorArquivado(false)
 
     /** Quadros ativos do usuário (o seletor só mostra os dele). */
-    fun listarQuadrosPara(usuarioId: Long): List<QuadroResumo> =
-        listarQuadrosPorArquivado(false, usuarioId)
+    fun listarQuadrosPara(
+        usuarioId: Long,
+        limit: Int = Validacao.LIMITE_PADRAO_LISTA,
+        offset: Int = 0
+    ): List<QuadroResumo> =
+        listarQuadrosPorArquivado(false, usuarioId, limit, offset)
 
     /** Quadros arquivados (não aparecem no seletor nem na lista ativa). */
     fun listarArquivados(): List<QuadroResumo> = listarQuadrosPorArquivado(true)
 
     /** Quadros arquivados do usuário. */
-    fun listarArquivadosPara(usuarioId: Long): List<QuadroResumo> =
-        listarQuadrosPorArquivado(true, usuarioId)
+    fun listarArquivadosPara(
+        usuarioId: Long,
+        limit: Int = Validacao.LIMITE_PADRAO_LISTA,
+        offset: Int = 0
+    ): List<QuadroResumo> =
+        listarQuadrosPorArquivado(true, usuarioId, limit, offset)
 
-    private fun listarQuadrosPorArquivado(arquivado: Boolean, usuarioId: Long? = null): List<QuadroResumo> = synchronized(banco.trava) {
+    /** Total de quadros (ativos ou arquivados) — para o `X-Total-Count` da paginação. */
+    fun contarQuadrosPorArquivado(arquivado: Boolean, usuarioId: Long? = null): Int = synchronized(banco.trava) {
+        val filtroDono = if (usuarioId == null) "" else " AND usuario_id = ?"
+        conn.prepareStatement(
+            "SELECT COUNT(*) FROM quadros WHERE arquivado = ?$filtroDono"
+        ).use { stmt ->
+            stmt.setInt(1, if (arquivado) 1 else 0)
+            if (usuarioId != null) stmt.setLong(2, usuarioId)
+            stmt.executeQuery().use { rs ->
+                rs.next()
+                rs.getInt(1)
+            }
+        }
+    }
+
+    private fun listarQuadrosPorArquivado(
+        arquivado: Boolean,
+        usuarioId: Long? = null,
+        limit: Int = Validacao.LIMITE_PADRAO_LISTA,
+        offset: Int = 0
+    ): List<QuadroResumo> = synchronized(banco.trava) {
         val filtroDono = if (usuarioId == null) "" else " AND q.usuario_id = ?"
         conn.prepareStatement(
             """
@@ -135,10 +163,14 @@ class Repositorio(private val banco: Banco) {
               FROM quadros q
              WHERE q.arquivado = ?$filtroDono
              ORDER BY q.created_at ASC, q.id ASC
+             LIMIT ? OFFSET ?
             """.trimIndent()
         ).use { stmt ->
             stmt.setInt(1, if (arquivado) 1 else 0)
-            if (usuarioId != null) stmt.setLong(2, usuarioId)
+            var indice = 2
+            if (usuarioId != null) stmt.setLong(indice++, usuarioId)
+            stmt.setInt(indice++, limit)
+            stmt.setInt(indice, offset)
             stmt.executeQuery().use { rs ->
                 val lista = mutableListOf<QuadroResumo>()
                 while (rs.next()) {
@@ -403,7 +435,35 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
+    /**
+     * Colunas do quadro com os cartões — UMA só consulta para todos
+     * os cartões do quadro (com as contagens de subtarefas): a versão
+     * anterior fazia uma consulta por coluna (N+1) — com 5 colunas,
+     * 5 idas ao banco por carregamento do quadro. Os cartões são
+     * agrupados por coluna em memória, mantendo a ordem de colunas
+     * e de cartões (posição, id).
+     */
     private fun listarColunasComCartoes(quadroId: Long): List<ColunaResposta> {
+        val cartoesPorColuna = mutableMapOf<Long, MutableList<CartaoResposta>>()
+        conn.prepareStatement(
+            """
+            SELECT col.id AS coluna_id, c.id, c.titulo, c.descricao, c.prioridade, c.data_limite, c.posicao, c.created_at,
+                   (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = c.id) AS sub_total,
+                   (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = c.id AND s.concluida = 1) AS sub_feitas
+              FROM cartoes c JOIN colunas col ON col.id = c.coluna_id
+             WHERE col.quadro_id = ?
+             ORDER BY col.posicao ASC, col.id ASC, c.posicao ASC, c.id ASC
+            """.trimIndent()
+        ).use { stmt ->
+            stmt.setLong(1, quadroId)
+            stmt.executeQuery().use { rs ->
+                while (rs.next()) {
+                    val colunaId = rs.getLong("coluna_id")
+                    val lista = cartoesPorColuna.getOrPut(colunaId) { mutableListOf() }
+                    lista += mapearCartao(rs)
+                }
+            }
+        }
         conn.prepareStatement(
             "SELECT id, nome, posicao FROM colunas WHERE quadro_id = ? ORDER BY posicao ASC, id ASC"
         ).use { stmt ->
@@ -416,7 +476,7 @@ class Repositorio(private val banco: Banco) {
                         id = id,
                         nome = rs.getString("nome"),
                         posicao = rs.getInt("posicao"),
-                        cartoes = listarCartoesDaColuna(id)
+                        cartoes = cartoesPorColuna[id] ?: emptyList()
                     )
                 }
                 return lista
@@ -715,13 +775,19 @@ class Repositorio(private val banco: Banco) {
     // Subtarefas (checklist do cartão)
     // ------------------------------------------------------------------
 
-    fun listarSubtarefas(cartaoId: Long): List<SubtarefaResposta>? {
+    fun listarSubtarefas(
+        cartaoId: Long,
+        limit: Int = Validacao.LIMITE_PADRAO_LISTA,
+        offset: Int = 0
+    ): List<SubtarefaResposta>? {
         if (colunaIdDoCartao(cartaoId) == null) return null
         return synchronized(banco.trava) {
             conn.prepareStatement(
-                "SELECT id, titulo, concluida, posicao, created_at FROM subtarefas WHERE cartao_id = ? ORDER BY posicao ASC, id ASC"
+                "SELECT id, titulo, concluida, posicao, created_at FROM subtarefas WHERE cartao_id = ? ORDER BY posicao ASC, id ASC LIMIT ? OFFSET ?"
             ).use { stmt ->
                 stmt.setLong(1, cartaoId)
+                stmt.setInt(2, limit)
+                stmt.setInt(3, offset)
                 stmt.executeQuery().use { rs ->
                     val lista = mutableListOf<SubtarefaResposta>()
                     while (rs.next()) lista += mapearSubtarefa(rs)
@@ -777,7 +843,8 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    private fun contarSubtarefas(cartaoId: Long): Int {
+    /** Total de subtarefas do cartão — para o `X-Total-Count` da paginação. */
+    fun contarSubtarefas(cartaoId: Long): Int {
         conn.prepareStatement("SELECT COUNT(*) FROM subtarefas WHERE cartao_id = ?").use { stmt ->
             stmt.setLong(1, cartaoId)
             stmt.executeQuery().use { rs ->
@@ -887,13 +954,19 @@ class Repositorio(private val banco: Banco) {
     // Comentários
     // ------------------------------------------------------------------
 
-    fun listarComentarios(cartaoId: Long): List<ComentarioResposta>? {
+    fun listarComentarios(
+        cartaoId: Long,
+        limit: Int = Validacao.LIMITE_PADRAO_LISTA,
+        offset: Int = 0
+    ): List<ComentarioResposta>? {
         if (colunaIdDoCartao(cartaoId) == null) return null
         return synchronized(banco.trava) {
             conn.prepareStatement(
-                "SELECT id, texto, created_at FROM comentarios WHERE cartao_id = ? ORDER BY created_at ASC, id ASC"
+                "SELECT id, texto, created_at FROM comentarios WHERE cartao_id = ? ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?"
             ).use { stmt ->
                 stmt.setLong(1, cartaoId)
+                stmt.setInt(2, limit)
+                stmt.setInt(3, offset)
                 stmt.executeQuery().use { rs ->
                     val lista = mutableListOf<ComentarioResposta>()
                     while (rs.next()) {
@@ -905,6 +978,17 @@ class Repositorio(private val banco: Banco) {
                     }
                     lista
                 }
+            }
+        }
+    }
+
+    /** Total de comentários do cartão — para o `X-Total-Count` da paginação. */
+    fun contarComentarios(cartaoId: Long): Int {
+        conn.prepareStatement("SELECT COUNT(*) FROM comentarios WHERE cartao_id = ?").use { stmt ->
+            stmt.setLong(1, cartaoId)
+            stmt.executeQuery().use { rs ->
+                rs.next()
+                return rs.getInt(1)
             }
         }
     }
@@ -951,13 +1035,19 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun listarAnexos(cartaoId: Long): List<AnexoResposta>? {
+    fun listarAnexos(
+        cartaoId: Long,
+        limit: Int = Validacao.LIMITE_PADRAO_LISTA,
+        offset: Int = 0
+    ): List<AnexoResposta>? {
         if (colunaIdDoCartao(cartaoId) == null) return null
         return synchronized(banco.trava) {
             conn.prepareStatement(
-                "SELECT id, nome, tipo_mime, tamanho, created_at FROM anexos WHERE cartao_id = ? ORDER BY created_at ASC, id ASC"
+                "SELECT id, nome, tipo_mime, tamanho, created_at FROM anexos WHERE cartao_id = ? ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?"
             ).use { stmt ->
                 stmt.setLong(1, cartaoId)
+                stmt.setInt(2, limit)
+                stmt.setInt(3, offset)
                 stmt.executeQuery().use { rs ->
                     val lista = mutableListOf<AnexoResposta>()
                     while (rs.next()) {

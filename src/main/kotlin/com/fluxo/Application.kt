@@ -47,6 +47,10 @@ fun main() {
 }
 
 fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: RepositorioAuth) {
+    // Um limitador por app (não por rota): as duas funções de rota
+    // compartilham os mesmos contadores no banco — e o expurgo
+    // amortizado roda no máximo 1 vez por minuto por instância.
+    val limitadorRate = LimitadorRate(banco)
     // Headers de segurança em TODAS as respostas (incluindo o
     // index.html estático, as rotas /api/*, os erros do StatusPages e
     // os redirects do OAuth): o interceptor roda na fase Call, antes
@@ -84,8 +88,8 @@ fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: Reposito
             call.respond(HttpStatusCode.InternalServerError, ErroResposta("erro interno"))
         }
     }
-    rotasFluxo(repo, banco, repoAuth)
-    rotasAuth(repoAuth)
+    rotasFluxo(repo, banco, repoAuth, limitadorRate)
+    rotasAuth(repoAuth, limitadorRate)
     routing {
         // Páginas legais públicas (sem login): o Google exige os links
         // na tela de consentimento OAuth. São rotas explícitas — e não

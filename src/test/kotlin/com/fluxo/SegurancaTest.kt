@@ -181,7 +181,7 @@ class SegurancaTest {
     // ------------------------- 6. Migração v6 -------------------------
 
     @Test
-    fun `migracao v5 para v6 cria tentativas_login e salt sem perder dados`() {
+    fun `migracao v5 para v7 cria tentativas_login e salt sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v5-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -262,7 +262,7 @@ class SegurancaTest {
                 bancoV6.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(6, rs.getInt(1))
+                        assertEquals(7, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tentativas_login'"
