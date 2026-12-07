@@ -39,13 +39,13 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres cria tabelas e marca versao 4 em meta`() {
+    fun `migracao postgres cria tabelas e marca versao 5 em meta`() {
         assertTrue(banco.ping())
         assertEquals(ModoBanco.POSTGRES, banco.modo)
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                 assertTrue(rs.next())
-                assertEquals("4", rs.getString(1))
+                assertEquals("5", rs.getString(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.tables " +
@@ -56,10 +56,10 @@ class FluxoPostgresTest {
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.tables " +
-                    "WHERE table_name IN ('usuarios', 'sessoes', 'codigos_verificacao')"
+                    "WHERE table_name IN ('usuarios', 'sessoes', 'codigos_verificacao', 'oauth_states')"
             ).use { rs ->
                 assertTrue(rs.next())
-                assertEquals(3, rs.getInt(1))
+                assertEquals(4, rs.getInt(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.columns " +
@@ -72,7 +72,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v1 para v4 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v1 para v5 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         // Banco v1 montado à mão (DDL antigo + meta '1'); o H2 em
         // memória sobrevive entre conexões com DB_CLOSE_DELAY=-1.
         val url = "jdbc:h2:mem:fluxo_pg_v1_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
@@ -110,7 +110,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("4", rs.getString(1))
+                    assertEquals("5", rs.getString(1))
                 }
             }
             val lista = repoV3.listarQuadros()
@@ -123,7 +123,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v2 para v4 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v2 para v5 cria tabelas de tarefas sem perder dados`() {
         // Banco v2 montado à mão (DDL com arquivado + meta '2').
         val url = "jdbc:h2:mem:fluxo_pg_v2_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
@@ -167,7 +167,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("4", rs.getString(1))
+                    assertEquals("5", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +
@@ -426,7 +426,7 @@ class FluxoPostgresTest {
     // ------------------------- Auth (v4) no Postgres -------------------------
 
     @Test
-    fun `migracao postgres v3 para v4 cria tabelas de auth e usuario_id sem perder dados`() {
+    fun `migracao postgres v3 para v5 cria tabelas de auth e usuario_id sem perder dados`() {
         val url = "jdbc:h2:mem:fluxo_pg_v3_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
             conn.createStatement().use { stmt ->
@@ -489,7 +489,7 @@ class FluxoPostgresTest {
             bancoV4.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("4", rs.getString(1))
+                    assertEquals("5", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +
@@ -566,5 +566,34 @@ class FluxoPostgresTest {
         assertNull(repo.duplicarQuadroPara(quadroA.id, idB))
         assertNotNull(repo.duplicarQuadroPara(quadroA.id, idA))
         assertEquals(3, repo.listarQuadrosPara(idA).size)
+    }
+
+    @Test
+    fun `oauth state no postgres gerado por uma instancia e consumido por outra`() {
+        // Mesmo banco H2 em memória, dois handles: o state gerado num
+        // deles tem que valer no outro (o cenário da Vercel).
+        val url = "jdbc:h2:mem:fluxo_pg_oauth_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
+        val banco1 = Banco.postgres(url)
+        val banco2 = Banco.postgres(url)
+        try {
+            val estados1 = OAuthState(RepositorioAuth(banco1))
+            val estados2 = OAuthState(RepositorioAuth(banco2))
+            val state = estados1.gerar()
+            assertTrue(estados2.consumir(state))
+            assertFalse(estados1.consumir(state))
+            assertFalse(estados2.consumir(Tokens.gerar()))
+            // Só o hash fica guardado, também no Postgres.
+            val state2 = estados1.gerar()
+            banco1.conexao.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT state_hash FROM oauth_states").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(Tokens.hash(state2), rs.getString(1))
+                }
+            }
+            assertTrue(estados2.consumir(state2))
+        } finally {
+            banco1.fechar()
+            banco2.fechar()
+        }
     }
 }

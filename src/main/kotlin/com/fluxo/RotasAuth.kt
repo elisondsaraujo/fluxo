@@ -7,7 +7,6 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.SerializationException
 import java.sql.SQLException
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Autenticação do Fluxo — mesmo desenho do app irmão Vendi.
@@ -74,36 +73,23 @@ private fun googleCredenciais(): Pair<String?, String?> =
 private fun Usuario.publico() = UsuarioPublico(id, email, nome, provider, emailVerificado)
 
 /**
- * States anti-CSRF do OAuth em memória (10 min, teto de 1000): sem
- * o state batendo com o cookie, o callback rejeita — um atacante não
- * consegue fazer a vítima completar um fluxo iniciado por ele.
+ * States anti-CSRF do OAuth guardados no BANCO (10 min, só o hash
+ * SHA-256 do state — mesmo padrão das sessões): na Vercel o app roda
+ * em containers sem afinidade de instância — o /google registra o
+ * state numa instância e o callback pode cair noutra. Em memória, o
+ * callback não conhecia o state e o login caía em "sessão expirada".
+ * No banco, qualquer instância valida qualquer state. O cookie
+ * continua como segundo fator (e é conferido antes de consumir).
  */
-object OAuthState {
-    private data class Entrada(val criadoMs: Long)
-    private val estados = ConcurrentHashMap<String, Entrada>()
-    private const val VALIDADE_MS = 10L * 60 * 1000
-    private const val MAX_ESTADOS = 1000
-
+class OAuthState(private val repoAuth: RepositorioAuth) {
     fun gerar(): String {
-        expurgar()
-        if (estados.size >= MAX_ESTADOS) estados.clear()
         val state = Tokens.gerar()
-        estados[state] = Entrada(System.currentTimeMillis())
+        repoAuth.salvarOAuthState(Tokens.hash(state))
         return state
     }
 
-    fun consumir(state: String): Boolean {
-        val entrada = estados.remove(state) ?: return false
-        return System.currentTimeMillis() - entrada.criadoMs < VALIDADE_MS
-    }
-
-    private fun expurgar() {
-        val agora = System.currentTimeMillis()
-        estados.entries.removeIf { agora - it.value.criadoMs >= VALIDADE_MS }
-    }
-
-    /** Só para testes. */
-    fun limpar() = estados.clear()
+    fun consumir(state: String): Boolean =
+        repoAuth.consumirOAuthState(Tokens.hash(state))
 }
 
 private fun ApplicationCall.emitirCookieStateOAuth(state: String) {
@@ -191,6 +177,7 @@ private suspend fun registrarContaExistente(
 }
 
 fun Application.rotasAuth(repoAuth: RepositorioAuth) {
+    val estadosOAuth = OAuthState(repoAuth)
     routing {
         route("/api/auth") {
             get("/config") {
@@ -492,7 +479,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                     )
                 }
                 if (!call.limitarOAuthInicio()) return@get
-                val state = OAuthState.gerar()
+                val state = estadosOAuth.gerar()
                 // Vincula o state ao navegador: sem o cookie batendo
                 // com o state, o callback rejeita.
                 call.emitirCookieStateOAuth(state)
@@ -511,7 +498,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth) {
                 }
                 if (code.isNullOrBlank() || state.isNullOrBlank() ||
                     !cookieStateConfere(call.request.cookies[COOKIE_STATE_OAUTH], state) ||
-                    !OAuthState.consumir(state)
+                    !estadosOAuth.consumir(state)
                 ) {
                     // O cookie é conferido ANTES de consumir o state:
                     // um cookie errado não queima o state (dá para

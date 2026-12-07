@@ -78,6 +78,9 @@ class RepositorioAuth(private val banco: Banco) {
         /** Máximo de tentativas de um código antes de morrer. */
         const val MAX_TENTATIVAS_CODIGO = 5
 
+        /** State anti-CSRF do OAuth válido por 10 minutos. */
+        const val DURACAO_OAUTH_STATE_MS: Long = 10L * 60 * 1000
+
         /** Intervalo mínimo entre dois códigos para o mesmo e-mail. */
         const val INTERVALO_REENVIO_MS: Long = 60_000
     }
@@ -320,7 +323,58 @@ class RepositorioAuth(private val banco: Banco) {
             stmt.setLong(1, agora)
             stmt.executeUpdate()
         }
-        sessoes + codigos
+        val oauthStates = expurgarOAuthStatesExpirados()
+        sessoes + codigos + oauthStates
+    }
+
+    // ------------------------------------------------------------------
+    // States anti-CSRF do OAuth (login com Google)
+    // ------------------------------------------------------------------
+
+    /**
+     * Salva o state (só o hash SHA-256, como nas sessões) e expurga os
+     * expirados. O state precisa sobreviver à troca de instância: na
+     * Vercel o /google pode rodar numa instância e o callback noutra —
+     * em memória, o callback não conhecia o state e o login caía em
+     * "sessão expirada". No banco, qualquer instância valida
+     * qualquer state.
+     */
+    fun salvarOAuthState(stateHash: String) {
+        synchronized(banco.trava) {
+            expurgarOAuthStatesExpirados()
+            conn.prepareStatement(
+                "INSERT INTO oauth_states (state_hash, criado_em) VALUES (?, ?)"
+            ).use { stmt ->
+                stmt.setString(1, stateHash)
+                stmt.setLong(2, agora())
+                stmt.executeUpdate()
+            }
+        }
+    }
+
+    /**
+     * Consome o state: apaga a linha e devolve true só se existia e
+     * tinha menos de 10 min. O DELETE é atômico — o mesmo state não
+     * vale duas vezes, nem em duas instâncias ao mesmo tempo.
+     */
+    fun consumirOAuthState(stateHash: String): Boolean = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "DELETE FROM oauth_states WHERE state_hash = ? AND criado_em > ?"
+        ).use { stmt ->
+            stmt.setString(1, stateHash)
+            stmt.setLong(2, agora() - DURACAO_OAUTH_STATE_MS)
+            stmt.executeUpdate() > 0
+        }
+    }
+
+    /** Apaga os states com mais de 10 min. Devolve quantos foram apagados. */
+    fun expurgarOAuthStatesExpirados(): Int = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "DELETE FROM oauth_states WHERE criado_em <= ?"
+        ).use { stmt ->
+            stmt.setLong(1, agora() - DURACAO_OAUTH_STATE_MS)
+            stmt.executeUpdate()
+        }
     }
 
     // ------------------------------------------------------------------

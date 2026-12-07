@@ -6,11 +6,13 @@
 <title>Fluxo — Quadros Kanban</title>
 <script>
   // Tema aplicado antes da primeira pintura (evita flash do tema errado).
+  // Padrão é claro: sem nada salvo, o app abre claro (o escuro só vale
+  // para quem já escolheu e salvou).
   try {
     var t = localStorage.getItem("fluxo-tema");
-    document.documentElement.setAttribute("data-theme", t === "claro" ? "claro" : "escuro");
+    document.documentElement.setAttribute("data-theme", t === "escuro" ? "escuro" : "claro");
   } catch (e) {
-    document.documentElement.setAttribute("data-theme", "escuro");
+    document.documentElement.setAttribute("data-theme", "claro");
   }
 </script>
 <style>
@@ -2900,7 +2902,7 @@ document.addEventListener("keydown", (ev) => {
   }
 });
 
-aplicarTema(localStorage.getItem("fluxo-tema") === "claro" ? "claro" : "escuro");
+aplicarTema(localStorage.getItem("fluxo-tema") === "escuro" ? "escuro" : "claro");
 atualizarAlternador();
 iniciarApp();
 </script>

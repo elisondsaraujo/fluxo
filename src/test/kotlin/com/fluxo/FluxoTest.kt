@@ -32,12 +32,12 @@ class FluxoTest {
     // ------------------------- Banco / migração -------------------------
 
     @Test
-    fun `migracao cria tabelas e marca user_version 4`() {
+    fun `migracao cria tabelas e marca user_version 5`() {
         assertTrue(banco.ping())
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("PRAGMA user_version").use { rs ->
                 assertTrue(rs.next())
-                assertEquals(4, rs.getInt(1))
+                assertEquals(5, rs.getInt(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -46,13 +46,14 @@ class FluxoTest {
                 assertTrue(rs.next())
                 assertEquals(3, rs.getInt(1))
             }
-            // Tabelas de auth (v4) e a coluna de dono dos quadros.
+            // Tabelas de auth (v4) e a tabela de states OAuth (v5),
+            // mais a coluna de dono dos quadros.
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
-                    "AND name IN ('usuarios', 'sessoes', 'codigos_verificacao')"
+                    "AND name IN ('usuarios', 'sessoes', 'codigos_verificacao', 'oauth_states')"
             ).use { rs ->
                 assertTrue(rs.next())
-                assertEquals(3, rs.getInt(1))
+                assertEquals(4, rs.getInt(1))
             }
             stmt.executeQuery("PRAGMA table_info(quadros)").use { rs ->
                 val colunas = mutableListOf<String>()
@@ -63,7 +64,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v1 para v4 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao v1 para v5 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v1-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -97,7 +98,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(4, rs.getInt(1))
+                        assertEquals(5, rs.getInt(1))
                     }
                 }
                 val lista = repoV3.listarQuadros()
@@ -113,7 +114,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v2 para v4 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao v2 para v5 cria tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v2-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -154,7 +155,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(4, rs.getInt(1))
+                        assertEquals(5, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -592,7 +593,7 @@ class FluxoTest {
     // ------------------------- Auth — migração v4 -------------------------
 
     @Test
-    fun `migracao v3 para v4 cria tabelas de auth e coluna usuario_id sem perder dados`() {
+    fun `migracao v3 para v5 cria tabelas de auth e coluna usuario_id sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v3-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -653,7 +654,7 @@ class FluxoTest {
                 bancoV4.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(4, rs.getInt(1))
+                        assertEquals(5, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -677,6 +678,170 @@ class FluxoTest {
                 assertEquals(listOf(1L), repoV4.listarQuadrosPara(usuarioId).map { it.id })
             } finally {
                 bancoV4.fechar()
+            }
+        } finally {
+            arquivo.delete()
+        }
+    }
+
+    // ------------------------- OAuth state no banco -------------------------
+
+    /**
+     * O cenário real da produção: o /google gera o state numa
+     * "instância" (um handle de banco) e o callback consome noutra.
+     * Em memória isso falhava; no banco, qualquer instância valida
+     * qualquer state — e o mesmo state não vale duas vezes.
+     */
+    @Test
+    fun `oauth state gerado por uma instancia e consumido por outra`() {
+        val arquivo = File.createTempFile("fluxo-oauth-", ".db")
+        try {
+            val banco1 = Banco(arquivo.absolutePath)
+            val banco2 = Banco(arquivo.absolutePath)
+            try {
+                val estados1 = OAuthState(RepositorioAuth(banco1))
+                val estados2 = OAuthState(RepositorioAuth(banco2))
+                val state = estados1.gerar()
+                assertTrue(estados2.consumir(state))
+                // Uso único: o replay morre.
+                assertFalse(estados1.consumir(state))
+                assertFalse(estados2.consumir(state))
+                // State que nunca existiu também morre.
+                assertFalse(estados2.consumir(Tokens.gerar()))
+            } finally {
+                banco1.fechar()
+                banco2.fechar()
+            }
+        } finally {
+            arquivo.delete()
+        }
+    }
+
+    @Test
+    fun `oauth state fica so com o hash no banco`() {
+        val state = OAuthState(repoAuth).gerar()
+        banco.conexao.createStatement().use { stmt ->
+            stmt.executeQuery("SELECT state_hash FROM oauth_states").use { rs ->
+                assertTrue(rs.next())
+                assertEquals(Tokens.hash(state), rs.getString(1))
+                assertFalse(rs.next())
+            }
+        }
+        assertTrue(OAuthState(repoAuth).consumir(state))
+    }
+
+    @Test
+    fun `oauth state expira em 10 minutos e o expirado some no proximo gerar`() {
+        val agora = System.currentTimeMillis()
+        val hashAntigo = Tokens.hash("state-antigo")
+        banco.conexao.createStatement().use { stmt ->
+            stmt.executeUpdate(
+                "INSERT INTO oauth_states (state_hash, criado_em) VALUES " +
+                    "('$hashAntigo', ${agora - 11 * 60 * 1000})"
+            )
+        }
+        assertFalse(OAuthState(repoAuth).consumir("state-antigo"))
+        // O expirado continua lá até o próximo gerar expurgar.
+        OAuthState(repoAuth).gerar()
+        banco.conexao.createStatement().use { stmt ->
+            stmt.executeQuery(
+                "SELECT COUNT(*) FROM oauth_states WHERE state_hash = '$hashAntigo'"
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(0, rs.getInt(1))
+            }
+        }
+    }
+
+    @Test
+    fun `migracao v4 para v5 cria oauth_states sem perder dados`() {
+        val arquivo = File.createTempFile("fluxo-v4-", ".db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        "CREATE TABLE quadros (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "nome TEXT NOT NULL, cor TEXT NOT NULL DEFAULT '#0079bf', " +
+                            "arquivado INTEGER NOT NULL DEFAULT 0, usuario_id INTEGER, " +
+                            "created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE colunas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "quadro_id INTEGER NOT NULL REFERENCES quadros(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE cartoes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "coluna_id INTEGER NOT NULL REFERENCES colunas(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', " +
+                            "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE subtarefas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, concluida INTEGER NOT NULL DEFAULT 0, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE comentarios (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "texto TEXT NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE anexos (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, tipo_mime TEXT NOT NULL DEFAULT 'application/octet-stream', " +
+                            "tamanho INTEGER NOT NULL, conteudo BLOB NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "email TEXT NOT NULL UNIQUE, nome TEXT, senha_hash TEXT, " +
+                            "provider TEXT NOT NULL DEFAULT 'email', provider_id TEXT, " +
+                            "email_verificado INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, " +
+                            "UNIQUE(provider, provider_id))"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE sessoes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, " +
+                            "token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, " +
+                            "expira_em INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE codigos_verificacao (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "email TEXT NOT NULL, codigo_hash TEXT NOT NULL, " +
+                            "tentativas INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, " +
+                            "expira_em INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO quadros (nome, cor, arquivado, created_at) VALUES ('Antigo', '#0079bf', 0, 1)"
+                    )
+                    stmt.executeUpdate("PRAGMA user_version = 4")
+                }
+            }
+            val bancoV5 = Banco(arquivo.absolutePath)
+            try {
+                val repoV5 = Repositorio(bancoV5)
+                val repoAuthV5 = RepositorioAuth(bancoV5)
+                bancoV5.conexao.createStatement().use { stmt ->
+                    stmt.executeQuery("PRAGMA user_version").use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(5, rs.getInt(1))
+                    }
+                    stmt.executeQuery(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
+                            "AND name = 'oauth_states'"
+                    ).use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(1, rs.getInt(1))
+                    }
+                }
+                assertEquals("Antigo", repoV5.buscarQuadro(1)!!.nome)
+                // A tabela nova já funciona sobre o banco migrado.
+                val state = OAuthState(repoAuthV5).gerar()
+                assertTrue(OAuthState(repoAuthV5).consumir(state))
+            } finally {
+                bancoV5.fechar()
             }
         } finally {
             arquivo.delete()

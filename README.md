@@ -38,7 +38,9 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
 ## Funcionalidades
 
 - **Login:** Google (OAuth2, authorization code flow com `state`
-  anti-CSRF em cookie HttpOnly) ou e-mail + senha com verificação por
+  anti-CSRF em cookie HttpOnly e guardado no banco, só o hash —
+  funciona mesmo quando o /google e o callback caem em instâncias
+  diferentes) ou e-mail + senha com verificação por
   código de 6 dígitos (Resend). Criar conta, esqueci a senha
   (redefinição por código) e sair — tudo na tela de login, no mesmo
   desenho do app. O rodapé da tela de login tem os links
@@ -272,7 +274,7 @@ fluxo/
 ├── src/main/kotlin/com/fluxo/
 │   ├── Application.kt          # main + configuração do Ktor
 │   ├── Autenticacao.kt         # senhas (PBKDF2), tokens, códigos, e-mail (MX), rate limit
-│   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações v1–v4
+│   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações v1–v5
 │   ├── EmailFluxo.kt           # envio de códigos via Resend
 │   ├── GoogleOAuth.kt          # OAuth2 do Google (code flow + userinfo)
 │   ├── HttpFluxo.kt            # cliente HTTP (token do Google, Resend)

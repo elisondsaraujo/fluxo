@@ -31,7 +31,7 @@ sealed interface ConfigBanco {
  * simplifica as renumerações de posição — o padrão do Vendi provou
  * que o custo é desprezível para uso individual).
  *
- * Migrações: SQLite usa `PRAGMA user_version` (v4); Postgres usa a
+ * Migrações: SQLite usa `PRAGMA user_version` (v5); Postgres usa a
  * tabela `meta` (chave `versao`). O DDL é o mesmo modelo nos dois
  * dialetos — só muda a sintaxe de identidade/autoincremento.
  * v2 adiciona a flag `arquivado` em quadros (arquivamento sem apagar).
@@ -40,6 +40,9 @@ sealed interface ConfigBanco {
  * e-mail+senha e Google) e adiciona `usuario_id` em quadros — os
  * quadros antigos ficam com NULL e são adotados pela primeira conta
  * que fizer login (ver [RepositorioAuth.adotarOrfaos]).
+ * v5 cria `oauth_states` (state anti-CSRF do Google no banco, só o
+ * hash SHA-256 — sem ele o callback falha quando o /google e o
+ * callback caem em instâncias diferentes, como na Vercel).
  */
 class Banco(val config: ConfigBanco) {
     val modo: ModoBanco = when (config) {
@@ -278,6 +281,19 @@ class Banco(val config: ConfigBanco) {
                     stmt.executeUpdate("PRAGMA user_version = 4")
                 }
             }
+            if (versao < 5) {
+                conexao.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        """
+                        CREATE TABLE IF NOT EXISTS oauth_states (
+                            state_hash TEXT PRIMARY KEY,
+                            criado_em INTEGER NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    stmt.executeUpdate("PRAGMA user_version = 5")
+                }
+            }
         }
     }
 
@@ -500,6 +516,30 @@ class Banco(val config: ConfigBanco) {
                         try {
                             stmt.executeUpdate(
                                 "INSERT INTO meta (chave, valor) VALUES ('versao', '4')"
+                            )
+                        } catch (e: java.sql.SQLException) {
+                            if (e.sqlState != "23505") throw e
+                        }
+                    }
+                }
+            }
+            if (lerVersaoPostgres() < 5) {
+                conexao.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        """
+                        CREATE TABLE IF NOT EXISTS oauth_states (
+                            state_hash TEXT PRIMARY KEY,
+                            criado_em BIGINT NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    val atualizados5 = stmt.executeUpdate(
+                        "UPDATE meta SET valor = '5' WHERE chave = 'versao'"
+                    )
+                    if (atualizados5 == 0) {
+                        try {
+                            stmt.executeUpdate(
+                                "INSERT INTO meta (chave, valor) VALUES ('versao', '5')"
                             )
                         } catch (e: java.sql.SQLException) {
                             if (e.sqlState != "23505") throw e
