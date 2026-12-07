@@ -2,8 +2,7 @@
 
 **Fluxo** é um quadro Kanban real e funcional: crie quadros, organize o
 trabalho em colunas e cartões, arraste cartões entre colunas e acompanhe
-prazos e prioridades. Tudo salvo em SQLite — feche e reabra que continua
-lá.
+prazos e prioridades.
 
 O projeto nasceu de uma engenharia reversa do conceito de Kanban
 (cartões e colunas para controlar fluxos de trabalho), com o estudo de
@@ -13,6 +12,21 @@ não como exercício de aula.
 > **v1 é uso individual, sem login.** Não há autenticação nem
 > multiusuário ainda — isso está nos próximos passos. O app começa
 > vazio, pronto para uso real: não há cartões nem quadros de demonstração.
+
+## Banco de dados: SQLite local ou Postgres na nuvem
+
+O Fluxo escolhe o banco pelo ambiente, sem mudar nada no código:
+
+| Ambiente | Banco | Como |
+| --- | --- | --- |
+| Local (sem `DATABASE_URL`) | SQLite | Arquivo `./fluxo.db` (ou `DB_PATH`) |
+| Vercel (`DATABASE_URL` definida) | Postgres (Neon) | URL `postgres://...` convertida para JDBC |
+
+Na Vercel o disco é efêmero — o SQLite local **não persiste** lá
+(cada instância teria seu próprio banco vazio). Por isso, na Vercel,
+`DATABASE_URL` é obrigatória para os dados sobreviverem: sem ela o
+app até sobe, mas perde tudo ao reiniciar. Localmente, sem
+`DATABASE_URL`, continua tudo igual a antes (SQLite).
 
 ## Funcionalidades
 
@@ -31,7 +45,7 @@ não como exercício de aula.
   de cartões por coluna, modal de detalhe do cartão ao clicar e
   etiquetas de prioridade com cores (alta, média, baixa).
 
-## Como rodar
+## Como rodar localmente
 
 ### Com Gradle (recomendado)
 
@@ -40,17 +54,26 @@ gradle run
 # abre http://localhost:8080
 ```
 
-O banco é criado em `./fluxo.db`. Para outro caminho:
+O banco é criado em `./fluxo.db` (SQLite). Para outro caminho:
 
 ```bash
-DB_PATH=/data/fluxo.db gradle run
+DB_PATH=./meu-banco.db gradle run
+```
+
+Para rodar localmente contra Postgres (ex.: um Neon de testes),
+basta definir `DATABASE_URL` — o resto é igual:
+
+```bash
+DATABASE_URL=postgres://usuario:senha@host:5432/neondb?sslmode=require gradle run
 ```
 
 ### Com Docker
 
 ```bash
 docker build -t fluxo .
-docker run -p 8080:8080 -v fluxo-data:/data fluxo
+docker run -p 8080:8080 fluxo
+# com banco externo:
+docker run -p 8080:8080 -e DATABASE_URL=postgres://usuario:senha@host:5432/neondb?sslmode=require fluxo
 ```
 
 > O build da imagem Docker **não foi validado nesta VM** (sem Docker
@@ -60,8 +83,48 @@ docker run -p 8080:8080 -v fluxo-data:/data fluxo
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
-| `PORT` | `8080` | Porta do servidor |
-| `DB_PATH` | `fluxo.db` | Caminho do banco SQLite |
+| `DATABASE_URL` | — | URL do Postgres (`postgres://...`, formato do Neon). Quando definida, manda sobre o SQLite. Obrigatória na Vercel. |
+| `PORT` | `8080` | Porta do servidor (a Vercel injeta `PORT`, padrão 80) |
+| `DB_PATH` | `fluxo.db` | Caminho do banco SQLite (só quando não há `DATABASE_URL`) |
+
+## Deploy na Vercel
+
+O Fluxo roda na Vercel como container (Container preset): a Vercel
+detecta o `Dockerfile` na raiz do repo, constrói a imagem e serve o
+app como Function. O servidor escuta em `$PORT` e o banco é o Neon
+(Postgres) via `DATABASE_URL`.
+
+### Passo a passo
+
+1. **Criar a conta na Vercel** (login com GitHub) em
+   [vercel.com](https://vercel.com).
+2. **Criar o banco no Neon** (2 jeitos — só um):
+   - **Pela Vercel (recomendado):** no projeto, abrir a aba
+     **Storage** (ou o Marketplace) → **Neon** → criar o banco. A
+     integração injeta `DATABASE_URL` (e `DATABASE_URL_UNPOOLED`)
+     automaticamente nas variáveis do projeto.
+   - **No console do Neon** ([neon.tech](https://neon.tech)): criar
+     o projeto e copiar a connection string
+     (`postgres://usuario:senha@host:5432/neondb?sslmode=require`).
+3. **Importar o repositório** `elisondsaraujo/fluxo` na Vercel
+   (Add New → Project → Import Git Repository). O preset
+   **Container** é detectado sozinho pelo `Dockerfile` — não mudar.
+4. **Conferir as variáveis** em Settings → Environment Variables:
+   `DATABASE_URL` deve estar lá (injetada pela integração do Neon,
+   ou colada manualmente se o banco foi criado fora da Vercel).
+   Sem ela, o app usa SQLite efêmero e perde os dados.
+5. **Deploy** e abrir `https://<projeto>.vercel.app/health` — tem
+   que responder `{"status":"ok"}`.
+
+### Limites do plano gratuito (Hobby, verificado em 2026-12-06)
+
+- **Vercel Hobby:** 4 h de CPU ativa, 360 GB-hora de memória
+  provisionada e 1 milhão de invocações por mês; sem tráfego por
+  5 min a instância desliga — a primeira requisição depois disso
+  demora alguns segundos (cold start da JVM).
+- **Neon gratuito:** ~0,5–1 GB de armazenamento, ~100 h de
+  computação por mês, 1 projeto; o banco pausa após 5 min sem uso
+  e acorda na primeira conexão (alguns segundos).
 
 ## API
 
@@ -93,19 +156,20 @@ Cor: hexadecimal `#RRGGBB`.
 
 ```
 fluxo/
-├── build.gradle.kts            # Kotlin 2.4.21, Ktor 3.6.1, SQLite 3.54.1.0
+├── build.gradle.kts            # Kotlin 2.4.21, Ktor 3.6.1, SQLite 3.54.1.0, Postgres 42.7.4
 ├── settings.gradle.kts
-├── Dockerfile / railway.json   # deploy (Railway)
+├── Dockerfile                  # deploy (Vercel, Container preset)
 ├── src/main/kotlin/com/fluxo/
 │   ├── Application.kt          # main + configuração do Ktor
-│   ├── Database.kt             # SQLite + migrações (PRAGMA user_version)
+│   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações
 │   ├── Modelos.kt              # DTOs, modelos de quadro, validação
 │   ├── Repositorio.kt          # CRUD de quadros, colunas e cartões
 │   └── Rotas.kt                # API REST
 ├── src/main/resources/static/
 │   └── index.html              # frontend (arquivo único, sem build)
 └── src/test/kotlin/com/fluxo/
-    └── FluxoTest.kt            # 20 testes (JUnit 5)
+    ├── FluxoTest.kt            # 20 testes (JUnit 5, SQLite)
+    └── FluxoPostgresTest.kt    # 13 testes (JUnit 5, dialeto Postgres via H2)
 ```
 
 ## Testes
@@ -114,13 +178,22 @@ fluxo/
 gradle test
 ```
 
-> `./gradlew` **não existe** neste repositório (sem wrapper, igual ao)
->  e o `gradle test` precisa rodar numa máquina com Gradle ou no
+> `./gradlew` **não existe** neste repositório (sem wrapper, igual ao
+> Vendi) e o `gradle test` precisa rodar numa máquina com Gradle ou no
 > CI antes de considerar um deploy validado — nesta VM a verificação
 > usa `kotlinc` + JUnit Console (ver `~/workspace/fluxo-scripts/`).
 
-Verificação local feita aqui: **20/20 testes** e **e2e 26/26**
-(servidor no ar, API exercitada e persistência após reiniciar).
+Verificação local feita aqui: **33/33 testes** (20 no caminho
+SQLite + 13 no caminho Postgres, via H2 em modo PostgreSQL) e
+**e2e 26/26** no SQLite (servidor no ar, API exercitada e
+persistência após reiniciar) + **e2e 9/9** no caminho Postgres
+(servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL).
+
+> Não verificado localmente: conexão real com o Neon (sem conta) e
+> o deploy real na Vercel (sem Docker nesta VM e sem conta). O
+> caminho Postgres foi validado por compilação, revisão e testes
+> contra o H2 em modo PostgreSQL — rodar o `gradle test` e o
+> primeiro deploy é o passo que falta.
 
 ## Próximos passos (v2)
 

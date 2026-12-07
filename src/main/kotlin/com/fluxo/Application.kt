@@ -14,13 +14,13 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 fun main() {
-    val caminhoBanco = Banco.resolverCaminhoBanco(System.getenv("DB_PATH"))
-    val banco = Banco(caminhoBanco)
+    // DATABASE_URL manda (Postgres, na Vercel); sem ela, SQLite local.
+    val banco = Banco.criar()
     val repo = Repositorio(banco)
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
 
     println("Fluxo — quadro Kanban")
-    println("Banco: $caminhoBanco | porta: $port")
+    println("Banco: ${banco.descricao()} | porta: $port")
 
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
         configureApp(banco, repo)
