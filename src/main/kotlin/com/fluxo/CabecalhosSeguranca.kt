@@ -14,8 +14,11 @@ package com.fluxo
  *   `index.html` (não há scripts externos). O `unsafe-inline` é o
  *   preço de manter o frontend num arquivo só; sem ele, o app quebra.
  * - `style-src 'self' 'unsafe-inline'`: o CSS inline do `index.html`.
- * - `img-src 'self'`: só imagens da própria origem (o Fluxo não usa
- *   Unsplash nem nenhum host externo de imagem).
+ * - `img-src 'self' https://images.unsplash.com`: só imagens da
+ *   própria origem e do Unsplash — o fundo da tela de login e da
+ *   inicial é a foto de bolhas `photo-1709595113743` do Unsplash, e o
+ *   mármore das páginas legais (`photo-1611464763511`) vem do mesmo
+ *   host. Nenhum outro host externo de imagem é permitido.
  * - `connect-src 'self'`: o frontend só chama a própria API.
  * - `font-src 'self'`: só a fonte do sistema, nenhuma webfont.
  * - `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
@@ -54,7 +57,7 @@ fun diretivasCsp(): String = listOf(
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self'",
+    "img-src 'self' https://images.unsplash.com",
     "connect-src 'self'",
     "font-src 'self'",
     "object-src 'none'",
