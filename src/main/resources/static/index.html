@@ -404,11 +404,11 @@
     border-radius: 12px; padding: 16px 18px 14px;
     box-shadow: 0 2px 8px rgba(35, 20, 12, 0.18); cursor: grab; word-break: break-word;
   }
-  /* Linha do título com o segundo menu ⋮, como na referência
-     (um ⋮ no título e outro na linha de meta). */
+  /* Linha do título: só o título — o único ⋮ do cartão fica na
+     linha de meta, à direita (a referência tinha dois, mas é
+     repetição: um só abre o mesmo menu). */
   .cartao-topo { display: flex; align-items: flex-start; gap: 8px; }
   .cartao-topo .cartao-titulo { flex: 1; min-width: 0; }
-  .cartao-topo .cartao-menu { margin-top: 10px; }
   .cartao:hover { box-shadow: 0 4px 14px rgba(35, 20, 12, 0.28); }
   html[data-theme="claro"] .cartao:hover { background: #fff; }
   html[data-theme="escuro"] .cartao:hover { background: #fbf3e8; }
@@ -642,7 +642,9 @@
     border-radius: 8px; font-size: 14px;
   }
   .anexo:hover { background: var(--hover); }
-  .anexo a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-primary); text-decoration: underline; }
+  .anexo a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--color-text-primary); text-decoration: underline; }
+  .anexo a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .anexo-miniatura { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
   .anexo .tamanho { color: var(--color-text-secondary); font-size: 12px; white-space: nowrap; }
   .modelo-opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .modelo-opcao {
@@ -1136,20 +1138,22 @@ let visaoAtual = "quadros"; // "quadros" | "arquivados"
 let modoVisao = localStorage.getItem("fluxo-visao") === "lista" ? "lista" : "kanban";
 let buscaTermo = "";
 
+// A sessão viaja no cookie HttpOnly `fluxo_sessao` (lote 3): o fetch
+// manda o cookie com `credentials: "include"` e NUNCA envia o header
+// de autenticação — o token não pode ser lido por JS.
 async function api(caminho, metodo = "GET", corpo) {
-  const cabecalhos = { "Content-Type": "application/json" };
-  const token = tokenSalvo();
-  if (token) cabecalhos["Authorization"] = "Bearer " + token;
   const res = await fetch(caminho, {
     method: metodo,
-    headers: cabecalhos,
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
     body: corpo ? JSON.stringify(corpo) : undefined,
   });
   if (res.status === 401) {
-    // Sessão expirou ou token inválido: volta para a tela de login.
-    limparToken();
+    // Sessão expirou ou cookie ausente: volta para a tela de login.
     mostrarLogin();
-    throw new Error("Sessão expirada. Faça login novamente.");
+    const erro = new Error("Sessão expirada. Faça login novamente.");
+    erro.sessaoExpirada = true;
+    throw erro;
   }
   if (res.status === 204) return null;
   const dados = await res.json().catch(() => ({}));
@@ -1159,26 +1163,21 @@ async function api(caminho, metodo = "GET", corpo) {
 
 /* ------------------------- Autenticação ------------------------- */
 
-const CHAVE_TOKEN = "fluxo-token";
+// Sem token no localStorage: a sessão NÃO vive aqui (lote 3) — só no
+// cookie HttpOnly. O localStorage continua guardando o tema, a visão
+// e o quadro atual, que não são sessão.
 let usuarioAtual = null;
 let authConfig = { google: false, email: false };
 let emailEmVerificacao = "";
 
-function tokenSalvo() {
-  try { return localStorage.getItem(CHAVE_TOKEN); } catch (e) { return null; }
-}
-function salvarToken(token) {
-  try { localStorage.setItem(CHAVE_TOKEN, token); } catch (e) { /* sem storage */ }
-}
-function limparToken() {
-  try { localStorage.removeItem(CHAVE_TOKEN); } catch (e) { /* sem storage */ }
-}
-
-/** Chamadas de auth (sem token): o 401 aqui é erro de login, não expiração. */
+/** Chamadas de auth (sem token): o 401 aqui é erro de login, não expiração.
+    O login/verificar devolvem a sessão em cookie HttpOnly — o fetch
+    precisa de `credentials: "include"` para aceitar o Set-Cookie. */
 async function apiAuth(caminho, metodo = "POST", corpo) {
   const res = await fetch(caminho, {
     method: metodo,
     headers: { "Content-Type": "application/json" },
+    credentials: "include",
     body: corpo ? JSON.stringify(corpo) : undefined,
   });
   if (res.status === 204) return null;
@@ -1236,15 +1235,11 @@ function mensagemErroGoogle(erro, provedor) {
 }
 
 async function iniciarApp() {
-  // Callback do Google: o token volta no fragmento (#token=...) e o
-  // erro também (#erro=...). O fragmento nunca é enviado ao servidor.
+  // Callback do Google: só o erro volta no fragmento (#erro=...). A
+  // sessão já veio no cookie HttpOnly do redirect — nada de token no fragmento.
   const hash = new URLSearchParams(location.hash.slice(1));
-  const tokenHash = hash.get("token");
   const erroHash = hash.get("erro");
-  if (tokenHash) {
-    salvarToken(tokenHash);
-    history.replaceState(null, "", location.pathname + location.search);
-  } else if (erroHash) {
+  if (erroHash) {
     history.replaceState(null, "", location.pathname + location.search);
   }
   try {
@@ -1258,16 +1253,15 @@ async function iniciarApp() {
     mostrarErroLogin(mensagemErroGoogle(erroHash, hash.get("provedor")));
     return;
   }
-  const token = tokenSalvo();
-  if (!token) { mostrarLogin(); return; }
   try {
+    // Sem cookie de sessão o /eu dá 401 e o api() mostra o login.
     const usuario = await api("/api/auth/eu");
     entrarNoApp(usuario);
     await carregarQuadros();
   } catch (e) {
-    // No 401 o api() já limpou o token e mostrou o login; nos outros
-    // erros (rede), mostra o login com a mensagem.
-    if (tokenSalvo()) { mostrarLogin(); mostrarErroLogin(e.message || "Não foi possível entrar."); }
+    // No 401 o api() já mostrou o login; nos outros erros (rede),
+    // mostra o login com a mensagem.
+    if (!e.sessaoExpirada) { mostrarLogin(); mostrarErroLogin(e.message || "Não foi possível entrar."); }
   }
 }
 
@@ -1277,7 +1271,6 @@ async function fazerLogin() {
   if (!email || !senha) { mostrarErroLogin("Informe o e-mail e a senha."); return; }
   try {
     const sessao = await apiAuth("/api/auth/login", "POST", { email, senha });
-    salvarToken(sessao.token);
     entrarNoApp(sessao.usuario);
     await carregarQuadros();
   } catch (e) {
@@ -1312,7 +1305,6 @@ async function verificarCodigo() {
   if (codigo.length !== 6) { mostrarErroLogin("Digite o código de 6 dígitos."); return; }
   try {
     const sessao = await apiAuth("/api/auth/verificar", "POST", { email: emailEmVerificacao, codigo });
-    salvarToken(sessao.token);
     entrarNoApp(sessao.usuario);
     await carregarQuadros();
   } catch (e) { mostrarErroLogin(e.message || "Código inválido ou expirado."); }
@@ -1349,7 +1341,6 @@ async function redefinirSenha() {
 
 async function sair() {
   try { await api("/api/auth/logout", "POST", {}); } catch (e) { /* sai mesmo assim */ }
-  limparToken();
   usuarioAtual = null;
   quadro = null; quadros = [];
   mostrarLogin();
@@ -1831,13 +1822,6 @@ function criarCartaoEl(cartao) {
   titulo.className = "cartao-titulo";
   titulo.textContent = cartao.titulo;
   topo.appendChild(titulo);
-  const menuTopo = document.createElement("button");
-  menuTopo.type = "button";
-  menuTopo.className = "cartao-menu";
-  menuTopo.textContent = "⋮";
-  menuTopo.setAttribute("aria-label", "Opções do cartão");
-  menuTopo.addEventListener("click", (ev) => { ev.stopPropagation(); abrirMenuCartao(ev, cartao); });
-  topo.appendChild(menuTopo);
   el.appendChild(topo);
 
   const meta = document.createElement("div");
@@ -2753,10 +2737,26 @@ function renderizarAnexos() {
   for (const a of lista) {
     const el = document.createElement("div");
     el.className = "anexo";
+    // O link abre o arquivo numa nova aba, no visualizador nativo do
+    // navegador (foto/PDF com `inline` no backend). Funciona porque a
+    // sessão vai no cookie (lote 3): o navegador envia o cookie na
+    // navegação — um link simples nunca carregaria o token. Imagens
+    // ganham miniatura (o próprio download, servido como imagem).
     const link = document.createElement("a");
     link.href = "/api/anexos/" + a.id;
-    link.textContent = a.nome;
-    link.title = "Baixar " + a.nome;
+    link.title = "Abrir " + a.nome;
+    link.target = "_blank";
+    link.rel = "noopener";
+    if ((a.tipoMime || "").startsWith("image/")) {
+      const mini = document.createElement("img");
+      mini.className = "anexo-miniatura";
+      mini.src = "/api/anexos/" + a.id;
+      mini.alt = "";
+      link.appendChild(mini);
+    }
+    const nome = document.createElement("span");
+    nome.textContent = a.nome;
+    link.appendChild(nome);
     const tam = document.createElement("span");
     tam.className = "tamanho";
     tam.textContent = formatarTamanho(a.tamanho);
@@ -2781,12 +2781,8 @@ async function enviarAnexo(arquivo) {
   const form = new FormData();
   form.append("arquivo", arquivo);
   try {
-    const cabecalhos = {};
-    const token = tokenSalvo();
-    if (token) cabecalhos["Authorization"] = "Bearer " + token;
-    const res = await fetch("/api/cartoes/" + cartaoAberto.id + "/anexos", { method: "POST", headers: cabecalhos, body: form });
+    const res = await fetch("/api/cartoes/" + cartaoAberto.id + "/anexos", { method: "POST", credentials: "include", body: form });
     if (res.status === 401) {
-      limparToken();
       mostrarLogin();
       throw new Error("Sessão expirada. Faça login novamente.");
     }
@@ -2907,7 +2903,6 @@ async function trocarSenha() {
     fecharModalConfig();
     toast("Senha alterada. Entre novamente com a senha nova.");
     // A troca revogou todas as sessões, inclusive esta.
-    limparToken();
     usuarioAtual = null;
     quadro = null; quadros = [];
     mostrarLogin();

@@ -1275,19 +1275,6 @@ class FluxoTest {
     }
 
     @Test
-    fun `tokenDeAuthorization aceita bearer em qualquer caixa com trim`() {
-        assertEquals("abc123", tokenDeAuthorization("Bearer abc123"))
-        assertEquals("abc123", tokenDeAuthorization("bearer abc123"))
-        assertEquals("abc123", tokenDeAuthorization("BeArEr abc123"))
-        assertEquals("abc123", tokenDeAuthorization("Bearer    abc123   "))
-        assertNull(tokenDeAuthorization(null))
-        assertNull(tokenDeAuthorization(""))
-        assertNull(tokenDeAuthorization("Bearer"))
-        assertNull(tokenDeAuthorization("Bearer "))
-        assertNull(tokenDeAuthorization("Basic abc123"))
-    }
-
-    @Test
     fun `rate limit bloqueia apos o teto e libera apos a janela`() {
         val limitador = LimitadorRate(banco)
         val chave = "teste-rate-${System.nanoTime()}"

@@ -134,4 +134,21 @@ object Anexos {
     fun mimeParaDownload(tipoMimeGravado: String): String =
         if (tipoMimeGravado in MIME_PERMITIDOS) tipoMimeGravado
         else "application/octet-stream"
+
+    /**
+     * Tipos seguros para abrir no visualizador do navegador (`inline`):
+     * imagens raster e PDF — todos da allowlist, sem script possível.
+     * Não há `text/html` nem SVG na allowlist (o upload os recusa),
+     * então nada servido como `inline` executa no contexto do app; o
+     * `nosniff` global impede o navegador de reinterpretar o MIME.
+     * Texto, ZIP e escritório continuam `attachment` (download).
+     */
+    val MIME_INLINE = setOf(
+        "image/png", "image/jpeg", "image/gif", "image/webp",
+        "application/pdf"
+    )
+
+    /** `inline` para os tipos visualizáveis, `attachment` para o resto. */
+    fun disposicao(tipoMimeGravado: String): String =
+        if (mimeParaDownload(tipoMimeGravado) in MIME_INLINE) "inline" else "attachment"
 }

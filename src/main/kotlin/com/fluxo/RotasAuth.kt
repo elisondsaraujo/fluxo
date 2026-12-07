@@ -12,9 +12,13 @@ import java.sql.SQLException
  * Autenticação do Fluxo — mesmo desenho do app irmão Vendi.
  *
  * - E-mail + senha com código de 6 dígitos (Resend), login só com
- *   e-mail verificado; sessões de 7 dias (só o hash do token no banco);
- *   bloqueio progressivo de login por e-mail (5/10/20 falhas → 5/15/60
- *   min, DB-backed — ver [RepositorioAuth.LIMIARES_BLOQUEIO_LOGIN]).
+ *   e-mail verificado; sessões de 7 dias (só o hash do token no banco)
+ *   em cookie HttpOnly `fluxo_sessao` (lote 3) — o corpo da resposta
+ *   NÃO traz o token e o header `Authorization: Bearer` não é mais
+ *   aceito; bloqueio progressivo de login por e-mail (5/10/20 falhas
+ *   → 5/15/60 min, DB-backed — ver [RepositorioAuth.LIMIARES_BLOQUEIO_LOGIN]).
+ *   Escritas (`POST`/`PUT`/`PATCH`/`DELETE` em `/api/...`) exigem
+ *   `Origin` própria quando o header está presente ([origemPermitida]).
  * - Google: authorization code flow com `state` anti-CSRF em cookie
  *   HttpOnly; sem credenciais, 501 e o botão desabilitado no frontend.
  * - Todas as respostas de erro de enumeração são genéricas de propósito:
@@ -26,34 +30,114 @@ import java.sql.SQLException
  */
 
 private const val COOKIE_STATE_OAUTH = "fluxo_oauth_state"
+/** Nome do cookie de sessão (lote 3): o token NUNCA vai para o JS. */
+const val COOKIE_SESSAO = "fluxo_sessao"
+/** Validade do cookie de sessão em segundos: 7 dias, igual a `DURACAO_SESSAO_MS`. */
+const val MAX_AGE_COOKIE_SESSAO = 7 * 24 * 60 * 60
 private const val JANELA_AUTH_MS = 15L * 60 * 1000
 private const val REGISTRAR_GENERICO_MSG =
     "Se o e-mail estiver correto, você receberá um código de verificação."
 private const val FALHA_ENVIO_CODIGO_MSG =
     "Não foi possível enviar o e-mail com o código. Confira a configuração do Resend e tente novamente."
 
-/** Extrai o token de um header `Authorization` ("bearer" em qualquer caixa, com trim). */
-fun tokenDeAuthorization(header: String?): String? {
-    if (header == null || header.length < 7) return null
-    if (!header.substring(0, 6).equals("Bearer", ignoreCase = true)) return null
-    return header.substring(6).trim().takeIf { it.isNotEmpty() }
+/**
+ * Cookie de sessão (lote 3): o token aleatório vai para o navegador
+ * SÓ neste cookie HttpOnly — o JS não o lê (nada de localStorage) e o
+ * corpo da resposta NÃO traz mais o token (ver [SessaoResposta]).
+ * `Secure` segue a mesma regra do cookie de state OAuth (lote 1):
+ * só em HTTPS, via [cookieStateSeguro]. `SameSite=Lax` impede o envio
+ * em POSTs vindos de outro site; a checagem de `Origin`
+ * ([origemPermitida]) é a segunda camada para as escritas. Funções
+ * puras para testar sem subir o servidor.
+ */
+fun cookieSessao(token: String, base: String): Cookie = Cookie(
+    COOKIE_SESSAO, token,
+    maxAge = MAX_AGE_COOKIE_SESSAO, path = "/", httpOnly = true,
+    secure = cookieStateSeguro(base),
+    extensions = mapOf("SameSite" to "Lax")
+)
+
+/** Cookie de sessão expirado (logout / troca de senha): apaga o do navegador. */
+fun cookieSessaoExpirado(base: String): Cookie = Cookie(
+    COOKIE_SESSAO, "",
+    maxAge = 0, path = "/", httpOnly = true,
+    secure = cookieStateSeguro(base),
+    extensions = mapOf("SameSite" to "Lax")
+)
+
+private fun ApplicationCall.emitirCookieSessao(token: String) {
+    response.cookies.append(cookieSessao(token, baseUrl()))
 }
 
-internal fun ApplicationCall.tokenBearer(): String? =
-    tokenDeAuthorization(request.headers[HttpHeaders.Authorization])
+private fun ApplicationCall.limparCookieSessao() {
+    response.cookies.append(cookieSessaoExpirado(baseUrl()))
+}
+
+/** Token da sessão lido do cookie (ou null quando não há cookie). */
+internal fun ApplicationCall.tokenSessaoCookie(): String? =
+    request.cookies[COOKIE_SESSAO]
 
 /**
- * Guarda das rotas protegidas: valida o `Authorization: Bearer <token>`.
- * Responde 401 e retorna null quando não há sessão válida.
+ * Guarda das rotas protegidas: valida o cookie `fluxo_sessao`.
+ * Responde 401 e retorna null quando não há sessão válida. O header
+ * `Authorization: Bearer` NÃO é mais aceito (lote 3): o único
+ * consumidor da API é o frontend (mesma origem), que usa o cookie —
+ * aceitar Bearer manteria o token legível por JS, que é o que a
+ * migração elimina.
  */
 internal suspend fun ApplicationCall.exigirAuth(repoAuth: RepositorioAuth): Long? {
-    val token = tokenBearer()
+    val token = tokenSessaoCookie()
     val sessao = token?.let { repoAuth.buscarSessao(it) }
     if (sessao == null) {
         respond(HttpStatusCode.Unauthorized, ErroResposta("Faça login para continuar."))
         return null
     }
     return sessao.usuarioId
+}
+
+/**
+ * Checagem de origem contra CSRF nas escritas (lote 3): o navegador
+ * envia `Origin` em POST/PUT/PATCH/DELETE — o `SameSite=Lax` do
+ * cookie já barra o envio em POSTs cross-site, mas não cobre
+ * navegações GET de nível superior nem navegadores antigos, por isso
+ * a segunda camada aqui (o interceptor em [configureApp] a aplica).
+ * Regras:
+ * - sem `Origin` (curl, scripts, e2e): permite — é o que clientes
+ *   sem navegador enviam;
+ * - `Origin` igual à base do app (`APP_BASE_URL`): permite;
+ * - `Origin` com o MESMO host (e porta) do `Host` da requisição:
+ *   permite — o app é servido em dois domínios na Vercel (o da
+ *   APP_BASE_URL e o *.vercel.app gerado), e a origem de quem abriu
+ *   o app no segundo domínio é legítima;
+ * - qualquer outra coisa (incluindo o literal `null`, de iframes
+ *   sandboxed, e origem malformada): 403.
+ * Função pura para testar sem subir o servidor.
+ */
+fun origemPermitida(origem: String?, base: String, hostCabecalho: String?): Boolean {
+    if (origem.isNullOrBlank()) return true
+    val normalizada = origem.trim().trimEnd('/')
+    if (normalizada.equals(base.trim().trimEnd('/'), ignoreCase = true)) return true
+    val uri = runCatching { java.net.URI(normalizada) }.getOrNull() ?: return false
+    val hostOrigem = uri.host?.takeIf { it.isNotBlank() } ?: return false
+    val portaOrigem = if (uri.port != -1) uri.port
+        else if (uri.scheme.equals("https", ignoreCase = true)) 443 else 80
+    val hostReq = hostCabecalho?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    val (hostReqSemColchetes, portaReq) = hostEPorta(hostReq, portaOrigem)
+    return hostOrigem.equals(hostReqSemColchetes, ignoreCase = true) && portaOrigem == portaReq
+}
+
+/** Separa host e porta de um header `Host` ("exemplo.com:8080", "[::1]:8080" ou sem porta). */
+private fun hostEPorta(hostCabecalho: String, portaPadrao: Int): Pair<String, Int> {
+    val h = hostCabecalho.trim()
+    if (h.startsWith("[")) {
+        val fim = h.indexOf(']')
+        if (fim == -1) return h.trim('[', ']') to portaPadrao
+        val resto = h.substring(fim + 1).removePrefix(":")
+        return h.substring(1, fim) to (resto.toIntOrNull() ?: portaPadrao)
+    }
+    val partes = h.split(":")
+    if (partes.size == 2) return partes[0] to (partes[1].toIntOrNull() ?: portaPadrao)
+    return h to portaPadrao
 }
 
 /**
@@ -325,7 +409,8 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
                 repoAuth.adotarOrfaos(usuario.id)
                 repoAuth.expurgarExpirados()
                 val atualizado = repoAuth.buscarUsuarioPorId(usuario.id)!!
-                call.respond(HttpStatusCode.OK, SessaoResposta(token, atualizado.publico()))
+                call.emitirCookieSessao(token)
+                call.respond(HttpStatusCode.OK, SessaoResposta(atualizado.publico()))
             }
 
             post("/login") {
@@ -379,7 +464,8 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
                 val token = repoAuth.criarSessao(usuario.id)
                 repoAuth.adotarOrfaos(usuario.id)
                 repoAuth.expurgarExpirados()
-                call.respond(HttpStatusCode.OK, SessaoResposta(token, usuario.publico()))
+                call.emitirCookieSessao(token)
+                call.respond(HttpStatusCode.OK, SessaoResposta(usuario.publico()))
             }
 
             post("/reenviar-codigo") {
@@ -493,8 +579,9 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
             }
 
             post("/logout") {
-                val token = call.tokenBearer()
+                val token = call.tokenSessaoCookie()
                 if (token != null) repoAuth.revogarSessao(token)
+                call.limparCookieSessao()
                 call.respond(HttpStatusCode.NoContent)
             }
 
@@ -540,6 +627,9 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
                 }
                 repoAuth.atualizarSenhaERevogarSessoes(usuarioId, hashSenhaEmIO(req.novaSenha))
                 repoAuth.limparFalhasLogin(usuario.email)
+                // A sessão atual morreu junto com as outras: o cookie
+                // vai expirado na resposta para o navegador apagá-lo.
+                call.limparCookieSessao()
                 call.respond(
                     HttpStatusCode.OK,
                     MensagemResposta(ok = true, mensagem = "Senha alterada. Entre novamente com a senha nova.")
@@ -553,7 +643,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
              */
             post("/revogar-todas") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@post
-                val token = call.tokenBearer()
+                val token = call.tokenSessaoCookie()
                     ?: return@post call.respond(
                         HttpStatusCode.Unauthorized, ErroResposta("Faça login para continuar.")
                     )
@@ -638,9 +728,10 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
                         is RepositorioAuth.ResultadoOAuth.Ok -> {
                             val token = repoAuth.criarSessao(resultado.usuarioId)
                             repoAuth.adotarOrfaos(resultado.usuarioId)
-                            // O token vai no fragmento (#...): não é
-                            // enviado ao servidor em nenhuma requisição.
-                            call.respondRedirect("$base/#token=$token")
+                            // A sessão viaja no cookie HttpOnly (lote 3):
+                            // nada de token no fragmento, que o JS leria.
+                            call.emitirCookieSessao(token)
+                            call.respondRedirect("$base/")
                         }
                         is RepositorioAuth.ResultadoOAuth.EmailDeOutroProvedor -> {
                             // Sem vinculação automática e sem sessão:

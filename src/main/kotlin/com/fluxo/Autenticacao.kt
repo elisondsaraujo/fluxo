@@ -110,7 +110,7 @@ object Senhas {
 object Tokens {
     private const val TAMANHO_TOKEN = 32
 
-    /** Token aleatório que vai para o cliente (Bearer). */
+    /** Token aleatório que vai para o cliente (cookie HttpOnly `fluxo_sessao`). */
     fun gerar(): String {
         val bytes = ByteArray(TAMANHO_TOKEN).also { SecureRandom().nextBytes(it) }
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)

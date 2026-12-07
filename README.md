@@ -11,9 +11,9 @@ não como exercício de aula.
 
 > **Login (v4):** o app exige conta — Google ou e-mail + senha com
 > código de verificação. Todas as rotas `/api/*` (exceto `/health` e
-> `/api/auth/*`) exigem `Authorization: Bearer` e só enxergam os
-> quadros da conta logada. O app começa vazio, pronto para uso real:
-> não há cartões nem quadros de demonstração.
+> `/api/auth/*`) exigem o cookie de sessão HttpOnly `fluxo_sessao` e
+> só enxergam os quadros da conta logada. O app começa vazio, pronto
+> para uso real: não há cartões nem quadros de demonstração.
 >
 > **Adoção de quadros antigos:** quadros criados antes do login não
 > têm dono (`usuario_id` NULL) e são adotados pela primeira conta que
@@ -217,9 +217,11 @@ app como Function. O servidor escuta em `$PORT` e o banco é o Neon
 Base: `http://localhost:8080/api`. Todas as respostas são JSON.
 Erros devolvem `{"erro": "..."}` com 400 (entrada inválida) ou 404
 (recurso não encontrado). **Todas as rotas `/api/*`, exceto
-`/health` e `/api/auth/*`, exigem `Authorization: Bearer <token>`**
-e só enxergam os dados da conta logada — sem token, 401; recurso de
-outra conta, 404.
+`/health` e `/api/auth/*`, exigem o cookie de sessão HttpOnly
+`fluxo_sessao`** (o header `Authorization: Bearer` não é mais
+aceito) e só enxergam os dados da conta logada — sem cookie, 401;
+recurso de outra conta, 404. Escritas (`POST`/`PUT`/`PATCH`/`DELETE`)
+com `Origin` de outro site dão 403 (CSRF).
 
 ### Autenticação (`/api/auth/*`)
 
@@ -227,17 +229,17 @@ outra conta, 404.
 | --- | --- | --- |
 | `GET` | `/api/auth/config` | `{"google": bool, "email": bool}` conforme as variáveis |
 | `POST` | `/api/auth/registrar` | Cria a conta: `{email, senha, nome?}` — responde **sempre 201** genérico, sem revelar se o e-mail já existe. O nome é opcional; vazio, usa o prefixo do e-mail. |
-| `POST` | `/api/auth/verificar` | Confirma o código: `{email, codigo}` → `{token, usuario}` |
-| `POST` | `/api/auth/login` | `{email, senha}` — só com e-mail verificado; login de não-verificada **não** reenvia código (403 orientando o botão de reenvio) |
+| `POST` | `/api/auth/verificar` | Confirma o código: `{email, codigo}` → `{usuario}` + cookie de sessão HttpOnly |
+| `POST` | `/api/auth/login` | `{email, senha}` — só com e-mail verificado; login de não-verificada **não** reenvia código (403 orientando o botão de reenvio); responde `{usuario}` + cookie de sessão HttpOnly |
 | `POST` | `/api/auth/reenviar-codigo` | Reenvia o código: `{email}` — intervalo mínimo de 60 s (429 antes disso) |
-| `POST` | `/api/auth/logout` | Revoga a sessão atual |
+| `POST` | `/api/auth/logout` | Revoga a sessão atual e limpa o cookie |
 | `POST` | `/api/auth/trocar-senha` | `{senhaAtual, novaSenha}` — exige a senha atual; revoga TODAS as sessões, inclusive a atual (o frontend volta ao login). Contas Google (sem senha) → 400. |
 | `POST` | `/api/auth/revogar-todas` | Revoga todas as sessões exceto a atual ("encerrar outras sessões"). |
 | `GET` | `/api/auth/eu` | `{id, email, nome, provider, emailVerificado}` da sessão |
 | `POST` | `/api/auth/esqueci-senha` | `{email}` — sempre 200 genérico (não revela se a conta existe) |
 | `POST` | `/api/auth/redefinir-senha` | `{email, codigo, novaSenha}` — reusa `codigos_verificacao` (um código por e-mail: redefinir invalida o código de cadastro e vice-versa) e marca o e-mail como verificado; revoga todas as sessões |
 | `GET` | `/api/auth/google` | Inicia o OAuth do Google (redirect; sem credenciais → 501) |
-| `GET` | `/api/auth/google/callback` | Callback do Google — devolve o app com `#token=` no fragmento (nunca enviado ao servidor). Vinculação estrita: e-mail com outro provider, ou mesmo provider com outro `sub`, dá conflito (nada criado/vinculado, nenhuma sessão). |
+| `GET` | `/api/auth/google/callback` | Callback do Google — emite a sessão em cookie HttpOnly e devolve o app (`/`). Vinculação estrita: e-mail com outro provider, ou mesmo provider com outro `sub`, dá conflito (nada criado/vinculado, nenhuma sessão). |
 
 ### Quadros, colunas, cartões e tarefas
 
@@ -272,7 +274,7 @@ outra conta, 404.
 | `DELETE` | `/api/comentarios/{id}` | Exclui o comentário |
 | `GET` | `/api/cartoes/{id}/anexos` | Lista anexos do cartão (só metadados) |
 | `POST` | `/api/cartoes/{id}/anexos` | Upload multipart (campo `arquivo`, máx. 5 MB → 413; máx. 10 por cartão) |
-| `GET` | `/api/anexos/{id}` | Download do anexo |
+| `GET` | `/api/anexos/{id}` | Abre o anexo (`inline` para imagem/PDF, `attachment` para o resto) |
 | `DELETE` | `/api/anexos/{id}` | Exclui o anexo |
 
 Prioridade: `baixa`, `media` ou `alta`. Data limite: `AAAA-MM-DD`.
@@ -350,9 +352,11 @@ senha/encerrar outras sessões — `~/workspace/fluxo-scripts/fluxo-domtest/`).
 Auditoria de 2026-12-07 (branch `muse-fluxo-seguranca-2026-12-07`):
 
 - **MFA/2FA, captcha e WAF** — não implementados; aguardam decisão.
-- **Token em cookie HttpOnly** — o token de sessão continua em
-  `localStorage`; a sessão foi encurtada para 7 dias como paliativo.
-  Migrar para cookie HttpOnly exige reescrever o frontend.
+- **Token em cookie HttpOnly** — feito na revisão lote 3 (2026-12-07):
+  a sessão vive no cookie HttpOnly `fluxo_sessao` (`SameSite=Lax`,
+  `Secure` só em HTTPS, 7 dias); o corpo da resposta não traz mais o
+  token, o `Authorization: Bearer` não é aceito e as escritas exigem
+  `Origin` própria (CSRF).
 - **Paginação/N+1** — débito conhecido, não corrigido.
 - **Rate limit distribuído** — o `RateLimit` é em memória: zera no
   restart e não vale entre instâncias (na Vercel, cada container tem

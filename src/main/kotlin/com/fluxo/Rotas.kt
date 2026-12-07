@@ -631,9 +631,13 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                     .replace("\\", "_").replace("\"", "_")
                     .replace("\r", "").replace("\n", "")
                     .take(Validacao.MAX_NOME_ARQUIVO)
+                // A disposição é `inline` só para imagens e PDF
+                // (visualizáveis, sem script — ver Anexos.MIME_INLINE):
+                // o navegador abre no visualizador; o resto baixa com
+                // `attachment`.
                 call.response.header(
                     HttpHeaders.ContentDisposition,
-                    "attachment; filename=\"$nomeSeguro\""
+                    "${Anexos.disposicao(anexo.tipoMime)}; filename=\"$nomeSeguro\""
                 )
                 // Só MIME da allowlist sai no download: linhas antigas
                 // (com o MIME copiado do cliente) e qualquer valor fora

@@ -103,6 +103,56 @@ class SegurancaTest {
         assertFalse(cookieStateSeguro(""))
     }
 
+    // ------------------------- Lote 3: sessão em cookie HttpOnly + CSRF -------------------------
+
+    @Test
+    fun `cookieSessao tem HttpOnly SameSite Lax Path e 7 dias`() {
+        val cookie = cookieSessao("tok-abc", "http://localhost:8080")
+        assertEquals("fluxo_sessao", cookie.name)
+        assertEquals("tok-abc", cookie.value)
+        assertEquals(604800, cookie.maxAge)
+        assertEquals("/", cookie.path)
+        assertTrue(cookie.httpOnly)
+        assertFalse(cookie.secure)
+        assertEquals("Lax", cookie.extensions["SameSite"])
+    }
+
+    @Test
+    fun `cookieSessao e Secure em https e nunca em http`() {
+        assertTrue(cookieSessao("t", "https://fluxo-elisonaraujos-projects.vercel.app").secure)
+        assertFalse(cookieSessao("t", "http://localhost:8080").secure)
+    }
+
+    @Test
+    fun `cookieSessaoExpirado apaga o cookie`() {
+        val cookie = cookieSessaoExpirado("http://localhost:8080")
+        assertEquals("fluxo_sessao", cookie.name)
+        assertEquals("", cookie.value)
+        assertEquals(0, cookie.maxAge)
+        assertTrue(cookie.httpOnly)
+        assertEquals("Lax", cookie.extensions["SameSite"])
+    }
+
+    @Test
+    fun `origemPermitida aceita ausente base e mesmo host e recusa o resto`() {
+        val base = "https://fluxo-elisonaraujos-projects.vercel.app"
+        assertTrue(origemPermitida(null, base, "fluxo-elisonaraujos-projects.vercel.app"))
+        assertTrue(origemPermitida("", base, "fluxo-elisonaraujos-projects.vercel.app"))
+        assertTrue(origemPermitida(base, base, "outro-host"))
+        assertTrue(origemPermitida("$base/", base, "outro-host"))
+        // Segundo domínio da Vercel: a origem bate com o Host servido.
+        assertTrue(origemPermitida("https://fluxo-wheat-two.vercel.app", base, "fluxo-wheat-two.vercel.app"))
+        // Origem de outro site, literal "null" e origem malformada.
+        assertFalse(origemPermitida("https://evil.example.com", base, "fluxo-elisonaraujos-projects.vercel.app"))
+        assertFalse(origemPermitida("null", base, "fluxo-elisonaraujos-projects.vercel.app"))
+        assertFalse(origemPermitida("://quebrado", base, "fluxo-elisonaraujos-projects.vercel.app"))
+        // Porta diferente no mesmo host não é a mesma origem.
+        assertFalse(origemPermitida("http://localhost:9999", "http://localhost:8080", "localhost:8080"))
+        assertTrue(origemPermitida("http://localhost:8080", "http://localhost:8080", "localhost:8080"))
+        // Sem Host na requisição, só a base vale.
+        assertFalse(origemPermitida("https://fluxo-wheat-two.vercel.app", base, null))
+    }
+
     // ------------------------- 4. Bloqueio progressivo de login -------------------------
 
     @Test
@@ -445,6 +495,21 @@ class SegurancaTest {
         assertEquals("text/markdown", Anexos.detectarTipo("# titulo".toByteArray(), "nota.md"))
         assertEquals("text/csv", Anexos.detectarTipo("a;b;c\n1;2;3".toByteArray(), "dados.csv"))
         assertEquals("application/json", Anexos.detectarTipo("{\"a\": 1}".toByteArray(), "dados.json"))
+    }
+
+    @Test
+    fun `disposicao e inline so para imagem e pdf e attachment para o resto`() {
+        for (mime in listOf("image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf")) {
+            assertEquals("inline", Anexos.disposicao(mime), mime)
+        }
+        for (mime in listOf("text/plain", "text/csv", "application/json", "application/zip",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) {
+            assertEquals("attachment", Anexos.disposicao(mime), mime)
+        }
+        // MIME fora da allowlist (linha antiga) nunca abre inline.
+        assertEquals("attachment", Anexos.disposicao("text/html"))
+        assertEquals("attachment", Anexos.disposicao("image/svg+xml"))
+        assertEquals("attachment", Anexos.disposicao("application/octet-stream"))
     }
 
     @Test

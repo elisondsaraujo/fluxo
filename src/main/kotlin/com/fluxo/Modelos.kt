@@ -198,8 +198,13 @@ data class UsuarioPublico(
     val emailVerificado: Boolean
 )
 
+/**
+ * Resposta de login/verificação (lote 3): SÓ o usuário — o token da
+ * sessão viaja no cookie HttpOnly `fluxo_sessao` e nunca aparece no
+ * corpo, para o JS não poder lê-lo.
+ */
 @Serializable
-data class SessaoResposta(val token: String, val usuario: UsuarioPublico)
+data class SessaoResposta(val usuario: UsuarioPublico)
 
 @Serializable
 data class MensagemResposta(val ok: Boolean, val mensagem: String)

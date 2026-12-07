@@ -8,6 +8,7 @@ import io.ktor.server.http.content.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.statuspages.*
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.SerializationException
@@ -60,6 +61,30 @@ fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: Reposito
     intercept(ApplicationCallPipeline.Call) {
         cabecalhosSeguranca().forEach { (nome, valor) ->
             call.response.headers.append(nome, valor)
+        }
+        proceed()
+    }
+    // CSRF (lote 3): nas escritas da API, a `Origin` — quando presente
+    // — tem que ser a do próprio app (ver [origemPermitida]). Registrado
+    // DEPOIS do interceptor de headers, para o 403 também carregar os
+    // headers de segurança. Sem `proceed()` quando bloqueia: o 403 é a
+    // resposta final da chamada. Leituras (GET) e rotas fora de /api
+    // não passam por aqui.
+    intercept(ApplicationCallPipeline.Call) {
+        val metodo = call.request.httpMethod
+        if ((metodo == HttpMethod.Post || metodo == HttpMethod.Put ||
+                metodo == HttpMethod.Patch || metodo == HttpMethod.Delete) &&
+            call.request.path().startsWith("/api")
+        ) {
+            val origem = call.request.headers[HttpHeaders.Origin]
+            val host = call.request.headers[HttpHeaders.Host]
+            if (!origemPermitida(origem, baseUrl(), host)) {
+                call.respond(
+                    HttpStatusCode.Forbidden,
+                    ErroResposta("Origem não permitida.")
+                )
+                return@intercept
+            }
         }
         proceed()
     }
