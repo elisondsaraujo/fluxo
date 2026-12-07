@@ -32,6 +32,12 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco) {
                 call.respond(repo.listarQuadros())
             }
 
+            // Literal antes de "/quadros/{id}": senão "arquivados"
+            // cairia no parâmetro e viraria 400.
+            get("/quadros/arquivados") {
+                call.respond(repo.listarArquivados())
+            }
+
             post("/quadros") {
                 val corpo = try {
                     call.receive<CriarQuadroRequest>()
@@ -73,9 +79,21 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco) {
                     if (!Validacao.corValida(it)) return@put call.erro400("cor inválida (use #RRGGBB)")
                     it.lowercase()
                 }
-                if (nome == null && cor == null) return@put call.erro400("nada para alterar")
-                if (!repo.renomearQuadro(id, nome, cor)) return@put call.erro404("quadro não encontrado")
+                if (nome == null && cor == null && corpo.arquivado == null) {
+                    return@put call.erro400("nada para alterar")
+                }
+                if (!repo.renomearQuadro(id, nome, cor, corpo.arquivado)) {
+                    return@put call.erro404("quadro não encontrado")
+                }
                 call.respond(repo.buscarQuadro(id)!!)
+            }
+
+            post("/quadros/{id}/duplicar") {
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@post call.erro400("id inválido")
+                val copia = repo.duplicarQuadro(id)
+                    ?: return@post call.erro404("quadro não encontrado")
+                call.respond(HttpStatusCode.Created, copia)
             }
 
             delete("/quadros/{id}") {

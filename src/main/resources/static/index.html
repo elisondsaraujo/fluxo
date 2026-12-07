@@ -4,6 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Fluxo — Quadros Kanban</title>
+<script>
+  // Tema aplicado antes da primeira pintura (evita flash do tema errado).
+  try {
+    var t = localStorage.getItem("fluxo-tema");
+    document.documentElement.setAttribute("data-theme", t === "claro" ? "claro" : "escuro");
+  } catch (e) {
+    document.documentElement.setAttribute("data-theme", "escuro");
+  }
+</script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
@@ -16,18 +25,42 @@
     --color-surface-card: #f5e8dd;
     --color-text-primary: #ffffff;
     --color-text-secondary: rgba(255, 255, 255, 0.72);
+    --painel: rgba(45, 30, 22, 0.92);
+    --campo-bg: rgba(255, 255, 255, 0.08);
+    --campo-borda: rgba(255, 255, 255, 0.18);
+    --hover: rgba(255, 255, 255, 0.12);
+    --hover-forte: rgba(255, 255, 255, 0.28);
+    --texto-escuro: #2d1e16;
+    --borda-vidro: rgba(255, 255, 255, 0.14);
+    --sombra-painel: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --radius-sm: 12px;
     --radius-md: 20px;
     --radius-lg: 28px;
     --blur-glass: 20px;
+    --sidebar-largura: 208px;
     /* Textura laranja quente (mármore/seda) — foto do Unsplash por FlyD. */
     --fundo-imagem: url("https://images.unsplash.com/photo-1611464763511-4a5909127714?ixid=M3w2OTEyOTF8MHwxfGFsbHx8fHx8fHx8fDE3ODU0MTMyMTd8&ixlib=rb-4.1.0&w=1600&h=1200&q=85&auto=format,compress&fm=webp");
+  }
+  /* Tema claro: a paleta do visual claro anterior, sem inventar uma terceira. */
+  html[data-theme="claro"] {
+    --color-text-primary: #3a2a1e;
+    --color-text-secondary: rgba(58, 42, 30, 0.72);
+    --color-surface-dark: rgba(255, 255, 255, 0.55);
+    --color-surface-glass: rgba(255, 255, 255, 0.55);
+    --color-surface-card: #fffdf8;
+    --painel: rgba(255, 255, 255, 0.94);
+    --campo-bg: rgba(58, 42, 30, 0.07);
+    --campo-borda: rgba(58, 42, 30, 0.25);
+    --hover: rgba(58, 42, 30, 0.08);
+    --hover-forte: rgba(58, 42, 30, 0.16);
+    --texto-escuro: #3a2a1e;
+    --borda-vidro: rgba(58, 42, 30, 0.18);
+    --sombra-painel: 0 12px 32px rgba(58, 42, 30, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.7);
   }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     color: var(--color-text-primary);
     color-scheme: dark;
-    /* Fundo: overlay escuro leve + textura + gradiente laranja de fallback. */
     background-color: #e8703a;
     background-image:
       linear-gradient(rgba(35, 20, 12, 0.12), rgba(35, 20, 12, 0.08)),
@@ -38,498 +71,600 @@
     background-attachment: fixed, fixed, fixed;
     background-repeat: no-repeat;
     overflow: hidden;
-    display: flex;
-    flex-direction: column;
   }
+  html[data-theme="claro"] body { color-scheme: light; }
   button { font-family: inherit; cursor: pointer; }
   input, textarea, select { font-family: inherit; font-size: 14px; color: var(--color-text-primary); }
   input::placeholder, textarea::placeholder { color: var(--color-text-secondary); }
   select option { color: #3a2a1e; }
   ::-webkit-scrollbar { width: 8px; height: 12px; }
   ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .45); border-radius: 8px; }
+  html[data-theme="claro"] ::-webkit-scrollbar-thumb { background: rgba(58, 42, 30, .35); }
   ::-webkit-scrollbar-track { background: transparent; }
-
-  /* ---------- Barra superior (pílula de vidro escuro) ---------- */
-  .appbar {
-    background: transparent;
-    color: var(--color-text-primary);
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 16px 0;
-    flex-shrink: 0;
-    z-index: 20;
+  button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
-  .appbar-pilula {
-    flex: 1;
+
+  .app { display: flex; height: 100vh; }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    width: var(--sidebar-largura);
+    flex-shrink: 0;
+    height: 100%;
     display: flex;
-    align-items: center;
-    gap: 12px;
-    height: 56px;
-    padding: 0 10px 0 18px;
+    flex-direction: column;
+    gap: 8px;
+    padding: 20px 12px 16px;
     background-color: var(--color-surface-dark);
-    background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
     -webkit-backdrop-filter: blur(var(--blur-glass));
     backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--radius-lg);
-    box-shadow: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    border-right: 1px solid var(--borda-vidro);
+    box-shadow: var(--sombra-painel);
+    color: var(--color-text-primary);
+    z-index: 40;
   }
-  .appbar-pilula .spacer { flex: 1; }
-  .marca { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; letter-spacing: .3px; white-space: nowrap; color: var(--color-text-primary); }
+  .marca { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; letter-spacing: .3px; padding: 4px 10px 14px; white-space: nowrap; }
   .marca .logo { display: flex; gap: 2px; align-items: flex-end; height: 18px; }
-  .marca .logo i { display: block; width: 5px; background: #fff; border-radius: 2px; }
+  .marca .logo i { display: block; width: 5px; background: var(--color-text-primary); border-radius: 2px; }
   .marca .logo i:nth-child(1) { height: 10px; }
   .marca .logo i:nth-child(2) { height: 18px; }
   .marca .logo i:nth-child(3) { height: 13px; }
-  .appbar select {
-    background: var(--color-surface-glass);
-    color: var(--color-text-primary);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 999px;
-    height: 36px;
-    padding: 0 10px;
-    max-width: 260px;
-    outline: none;
+  .nav { display: flex; flex-direction: column; gap: 4px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%; text-align: left;
+    background: transparent; border: none; border-radius: var(--radius-sm);
+    padding: 10px 12px; font-size: 14px; font-weight: 600;
+    color: var(--color-text-secondary);
   }
+  .nav-item:hover { background: var(--hover); color: var(--color-text-primary); }
+  .nav-item.ativo { background: var(--color-surface-glass); color: var(--color-text-primary); }
+  .nav-item .icone { font-size: 16px; width: 20px; text-align: center; }
+  .btn-novo-quadro-lateral {
+    margin-top: 4px; width: 100%; text-align: left;
+    background: transparent; border: 1px dashed var(--borda-vidro); border-radius: var(--radius-sm);
+    padding: 9px 12px; font-size: 13px; font-weight: 600; color: var(--color-text-secondary);
+  }
+  .btn-novo-quadro-lateral:hover { background: var(--hover); color: var(--color-text-primary); }
+  .sidebar-rodape { margin-top: auto; display: flex; flex-direction: column; gap: 12px; padding: 0 4px; }
+  .tema-toggle {
+    display: flex; align-items: center; gap: 4px; align-self: flex-start;
+    background: var(--color-surface-glass); border: 1px solid var(--borda-vidro);
+    border-radius: 999px; padding: 3px;
+  }
+  .tema-toggle button {
+    background: transparent; border: none; border-radius: 999px;
+    width: 32px; height: 28px; font-size: 15px; line-height: 1;
+    color: var(--color-text-secondary);
+  }
+  .tema-toggle button.ativo { background: var(--color-surface-dark); color: var(--color-text-primary); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+  .perfil { display: flex; align-items: center; gap: 10px; padding: 2px 6px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .perfil .avatar {
+    width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%;
+    background: var(--color-surface-glass); border: 1px solid var(--borda-vidro);
+    display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
+  }
+  .perfil span { overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- Coluna principal ---------- */
+  .principal { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+  /* ---------- Navbar (busca + sino + criar) ---------- */
+  .navbar {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 16px 0; flex-shrink: 0; z-index: 20;
+  }
+  .btn-menu-lateral {
+    display: none; flex-shrink: 0; width: 44px; height: 44px;
+    border-radius: 50%; border: 1px solid var(--borda-vidro);
+    background-color: var(--color-surface-dark);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    color: var(--color-text-primary); font-size: 18px;
+  }
+  .busca {
+    flex: 1; display: flex; align-items: center; gap: 10px;
+    height: 48px; padding: 0 16px; position: relative;
+    background-color: var(--color-surface-dark);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: 999px;
+    box-shadow: var(--sombra-painel);
+  }
+  .busca .icone-busca { color: var(--color-text-secondary); font-size: 16px; flex-shrink: 0; }
+  .busca input {
+    flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+    font-size: 14px; color: var(--color-text-primary);
+  }
+  .busca .limpar-busca {
+    background: transparent; border: none; font-size: 18px; line-height: 1;
+    color: var(--color-text-secondary); padding: 2px 6px; border-radius: 6px;
+  }
+  .busca .limpar-busca:hover { background: var(--hover); color: var(--color-text-primary); }
+  .resultados-busca {
+    position: absolute; top: calc(100% + 8px); left: 0; right: 0;
+    background: var(--painel);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: 16px;
+    box-shadow: 0 8px 28px rgba(35, 20, 12, 0.35);
+    padding: 6px; z-index: 60; max-height: 280px; overflow-y: auto;
+  }
+  .resultados-busca button {
+    display: block; width: 100%; text-align: left; background: transparent;
+    border: none; border-radius: 6px; padding: 9px 10px; font-size: 14px;
+    color: var(--color-text-primary);
+  }
+  .resultados-busca button:hover { background: var(--hover); }
+  .resultados-busca .rotulo { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--color-text-secondary); padding: 6px 10px 2px; }
+  .btn-circulo {
+    flex-shrink: 0; width: 48px; height: 48px; border-radius: 50%;
+    border: 1px solid var(--borda-vidro); position: relative;
+    background-color: var(--color-surface-dark);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    color: var(--color-text-primary); font-size: 20px; line-height: 1;
+    box-shadow: var(--sombra-painel);
+  }
+  .btn-circulo:hover { background-color: var(--hover-forte); }
+  .btn-circulo svg { width: 20px; height: 20px; vertical-align: -3px; }
+  .bolinha {
+    position: absolute; top: -2px; right: -2px;
+    min-width: 18px; height: 18px; padding: 0 4px;
+    background: #eb5a46; color: #fff; border-radius: 9px;
+    font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+    border: 2px solid rgba(45, 30, 22, 0.6);
+  }
+  .fundo-sidebar {
+    position: fixed; inset: 0; background: rgba(35, 20, 12, 0.45);
+    z-index: 35; display: none;
+  }
+  .fundo-sidebar.aberto { display: block; }
+
+  /* ---------- Barra do quadro ---------- */
+  .barra-quadro {
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px 10px 8px 18px; margin: 10px 16px 0; flex-shrink: 0;
+    color: var(--color-text-primary);
+    background-color: var(--color-surface-dark);
+    background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: 999px;
+    box-shadow: var(--sombra-painel);
+  }
+  .barra-quadro .spacer { flex: 1; }
+  #area-nome-quadro { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .seletor-quadro {
+    appearance: none; -webkit-appearance: none;
+    background: transparent; border: none; outline: none;
+    font-size: 18px; font-weight: 700; color: var(--color-text-primary);
+    max-width: 300px; cursor: pointer; padding: 4px 2px;
+  }
+  .seletor-quadro:hover { background: var(--hover); border-radius: 6px; }
+  .chevron { color: var(--color-text-secondary); font-size: 14px; pointer-events: none; }
+  #area-nome-quadro input {
+    font-size: 18px; font-weight: 700; border: 2px solid var(--color-primary);
+    border-radius: 6px; padding: 2px 6px; width: 280px; max-width: 60vw; outline: none;
+    background: var(--painel); color: var(--color-text-primary);
+  }
+  .cores { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+  .cor-dot {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.35); cursor: pointer; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px; line-height: 1; color: var(--color-text-primary);
+    background-color: var(--color-surface-glass);
+  }
+  .cor-dot.ativa { border-color: #fff; box-shadow: 0 0 0 2px var(--color-primary); }
+  html[data-theme="claro"] .cor-dot { border-color: rgba(58, 42, 30, 0.35); }
+  html[data-theme="claro"] .cor-dot.ativa { border-color: #3a2a1e; }
   .btn {
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--radius-sm);
-    padding: 8px 12px;
-    font-size: 14px;
-    font-weight: 600;
-    background: var(--color-surface-glass);
-    color: var(--color-text-primary);
+    border: 1px solid var(--borda-vidro); border-radius: var(--radius-sm);
+    padding: 8px 12px; font-size: 14px; font-weight: 600;
+    background: var(--color-surface-glass); color: var(--color-text-primary);
+    white-space: nowrap;
   }
-  .btn:hover { background: rgba(255, 255, 255, 0.28); }
+  .btn:hover { background: var(--hover-forte); }
   .btn-primario { background: linear-gradient(120deg, var(--color-primary), var(--color-accent)); color: #fff; border-color: transparent; }
   .btn-primario:hover { background: linear-gradient(120deg, #fbbf24, var(--color-primary)); }
   .btn-perigo { background: #eb5a46; color: #fff; border-color: transparent; }
   .btn-perigo:hover { background: #d13a24; }
-  .btn-neutro { background: rgba(255, 255, 255, 0.12); color: var(--color-text-primary); }
-  .btn-neutro:hover { background: rgba(255, 255, 255, 0.22); }
-
-  /* ---------- Barra do quadro (segunda pílula de vidro escuro) ---------- */
-  .barra-quadro {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 10px 8px 18px;
-    margin: 10px 16px 0;
-    flex-shrink: 0;
-    color: var(--color-text-primary);
-    background-color: var(--color-surface-dark);
-    background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
-    -webkit-backdrop-filter: blur(var(--blur-glass));
-    backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 999px;
-    box-shadow: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  }
-  .nome-quadro {
-    font-size: 18px;
-    font-weight: 700;
-    padding: 4px 8px;
-    border-radius: 6px;
-    cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 46vw;
-  }
-  .nome-quadro:hover { background: rgba(255, 255, 255, 0.12); }
-  .nome-quadro input {
-    font-size: 18px;
-    font-weight: 700;
-    border: 2px solid var(--color-primary);
-    border-radius: 6px;
-    padding: 2px 6px;
-    width: 280px;
-    outline: none;
-    background: rgba(45, 30, 22, 0.9);
-    color: #fff;
-  }
-  .cores { display: flex; gap: 6px; align-items: center; }
-  .cor-dot {
-    width: 22px; height: 22px;
-    border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.35);
-    cursor: pointer;
-    padding: 0;
-  }
-  .cor-dot.ativa { border-color: #fff; box-shadow: 0 0 0 2px var(--color-primary); }
+  .btn-neutro { background: var(--hover); color: var(--color-text-primary); }
+  .btn-neutro:hover { background: var(--hover-forte); }
 
   /* ---------- Quadro (área das colunas) ---------- */
   .quadro {
-    flex: 1;
-    display: flex;
-    align-items: flex-start;
-    gap: 16px;
-    padding: 12px 16px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    /* Fundo transparente: a textura vem do body. A cor do quadro
-       aparece como véu sutil sobre o vidro escuro das superfícies
-       (variável --cor-quadro, definida pelo JS no <html>). */
-    background: transparent;
+    flex: 1; display: flex; align-items: flex-start; gap: 16px;
+    padding: 12px 16px; overflow-x: auto; overflow-y: hidden;
+    background: transparent; min-height: 0;
   }
   .coluna {
     background-color: var(--color-surface-dark);
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
-    -webkit-backdrop-filter: blur(var(--blur-glass));
-    backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--radius-lg);
-    box-shadow: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
+    box-shadow: var(--sombra-painel);
     color: var(--color-text-primary);
-    width: 280px;
-    min-width: 280px;
-    max-height: 100%;
-    display: flex;
-    flex-direction: column;
+    width: 280px; min-width: 280px; max-height: 100%;
+    display: flex; flex-direction: column;
   }
   .coluna-cabecalho {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 14px 14px 8px;
-    background: transparent;
-    color: var(--color-text-primary);
+    display: flex; align-items: center; gap: 6px;
+    padding: 14px 14px 8px; background: transparent; color: var(--color-text-primary);
   }
   .coluna-titulo {
-    font-size: 14px;
-    font-weight: 700;
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
-    padding: 2px 4px;
-    border-radius: 4px;
+    font-size: 14px; font-weight: 700; flex: 1; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+    padding: 2px 4px; border-radius: 4px;
   }
-  .coluna-titulo:hover { background: rgba(255, 255, 255, 0.12); }
-  .coluna-titulo input { font-size: 14px; font-weight: 700; width: 100%; border: 2px solid var(--color-primary); border-radius: 4px; padding: 2px 4px; outline: none; background: rgba(45, 30, 22, 0.9); color: #fff; }
+  .coluna-titulo:hover { background: var(--hover); }
+  .coluna-titulo input {
+    font-size: 14px; font-weight: 700; width: 100%; border: 2px solid var(--color-primary);
+    border-radius: 4px; padding: 2px 4px; outline: none;
+    background: var(--painel); color: var(--color-text-primary);
+  }
   .contador {
-    background: var(--color-surface-glass);
-    color: var(--color-text-primary);
-    font-size: 12px;
-    font-weight: 600;
-    min-width: 22px;
-    height: 20px;
-    line-height: 20px;
-    text-align: center;
-    border-radius: 10px;
-    padding: 0 6px;
+    background: var(--color-surface-glass); color: var(--color-text-primary);
+    font-size: 12px; font-weight: 600; min-width: 22px; height: 20px;
+    line-height: 20px; text-align: center; border-radius: 10px; padding: 0 6px;
   }
   .btn-menu {
-    background: transparent;
-    border: none;
-    font-size: 16px;
-    line-height: 1;
-    color: var(--color-text-secondary);
-    border-radius: 6px;
-    padding: 4px 6px;
+    background: transparent; border: none; font-size: 16px; line-height: 1;
+    color: var(--color-text-secondary); border-radius: 6px; padding: 4px 6px;
   }
-  .btn-menu:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+  .btn-menu:hover { background: var(--hover); color: var(--color-text-primary); }
   .lista-cartoes {
-    padding: 2px 8px;
-    overflow-y: auto;
-    min-height: 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    padding: 2px 8px; overflow-y: auto; min-height: 8px;
+    display: flex; flex-direction: column; gap: 8px;
   }
   .coluna-vazia {
-    color: var(--color-text-secondary);
-    font-size: 13px;
-    text-align: center;
-    padding: 12px 8px;
-    border: 2px dashed rgba(255, 255, 255, 0.35);
-    border-radius: var(--radius-sm);
+    color: var(--color-text-secondary); font-size: 13px; text-align: center;
+    padding: 12px 8px; border: 2px dashed var(--borda-vidro); border-radius: var(--radius-sm);
   }
 
   /* ---------- Cartão ---------- */
   .cartao {
-    background: var(--color-surface-card);
-    color: #2d1e16;
-    border-radius: var(--radius-sm);
-    padding: 10px 12px;
-    box-shadow: 0 2px 8px rgba(35, 20, 12, 0.18);
-    cursor: grab;
-    word-break: break-word;
+    background: var(--color-surface-card); color: var(--texto-escuro);
+    border-radius: var(--radius-sm); padding: 10px 12px;
+    box-shadow: 0 2px 8px rgba(35, 20, 12, 0.18); cursor: grab; word-break: break-word;
   }
-  .cartao:hover { box-shadow: 0 4px 14px rgba(35, 20, 12, 0.28); background: #fbf3e8; }
+  .cartao:hover { box-shadow: 0 4px 14px rgba(35, 20, 12, 0.28); }
+  html[data-theme="claro"] .cartao:hover { background: #fff; }
+  html[data-theme="escuro"] .cartao:hover { background: #fbf3e8; }
   .cartao.arrastando { opacity: .45; transform: rotate(2deg); }
   .etiqueta {
-    display: inline-block;
-    font-size: 11px;
-    font-weight: 700;
-    line-height: 1;
-    padding: 4px 8px;
-    border-radius: 10px;
-    color: #fff;
-    margin-bottom: 6px;
+    display: inline-block; font-size: 11px; font-weight: 700; line-height: 1;
+    padding: 4px 8px; border-radius: 10px; color: #fff; margin-bottom: 6px;
   }
   .etiqueta.alta { background: #eb5a46; }
   .etiqueta.media { background: var(--color-primary); }
   .etiqueta.baixa { background: #61bd4f; }
   .cartao-titulo { font-size: 14px; line-height: 1.35; }
   .cartao-meta { display: flex; gap: 10px; margin-top: 8px; font-size: 12px; color: rgba(45, 30, 22, 0.65); align-items: center; }
+  html[data-theme="claro"] .cartao-meta { color: rgba(58, 42, 30, 0.65); }
   .prazo { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px; background: rgba(45, 30, 22, 0.08); }
   .prazo.atrasado { background: #fdecea; color: #bf2600; font-weight: 700; }
   .placeholder {
     border: 2px dashed var(--color-primary);
     background: rgba(245, 158, 11, 0.12);
-    border-radius: var(--radius-sm);
-    min-height: 44px;
+    border-radius: var(--radius-sm); min-height: 44px;
   }
 
   /* ---------- Rodapé da coluna / adicionar lista ---------- */
   .rodape-coluna { padding: 8px; }
   .btn-adicionar-cartao {
-    width: 100%;
-    text-align: left;
-    background: var(--color-surface-glass);
-    border: none;
-    border-radius: var(--radius-sm);
-    padding: 8px 10px;
-    font-size: 14px;
-    color: var(--color-text-primary);
+    width: 100%; text-align: left; background: var(--color-surface-glass);
+    border: none; border-radius: var(--radius-sm); padding: 8px 10px;
+    font-size: 14px; color: var(--color-text-primary);
   }
-  .btn-adicionar-cartao:hover { background: rgba(255, 255, 255, 0.28); }
+  .btn-adicionar-cartao:hover { background: var(--hover-forte); }
   .compositor { padding: 0 2px 2px; }
   .compositor textarea {
-    width: 100%;
-    min-height: 64px;
-    resize: vertical;
-    border: none;
-    border-radius: 8px;
-    padding: 10px 12px;
-    box-shadow: 0 1px 2px rgba(35, 20, 12, 0.25);
-    outline: none;
-    background: rgba(255, 255, 255, 0.10);
-    color: #fff;
+    width: 100%; min-height: 64px; resize: vertical; border: none;
+    border-radius: 8px; padding: 10px 12px;
+    box-shadow: 0 1px 2px rgba(35, 20, 12, 0.25); outline: none;
+    background: var(--campo-bg); color: var(--color-text-primary);
   }
   .compositor-acoes { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
   .btn-fechar {
     background: transparent; border: none; font-size: 20px; line-height: 1;
     color: var(--color-text-secondary); padding: 4px 6px; border-radius: 6px;
   }
-  .btn-fechar:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+  .btn-fechar:hover { background: var(--hover); color: var(--color-text-primary); }
   .btn-adicionar-lista {
     background-color: var(--color-surface-dark);
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
-    -webkit-backdrop-filter: blur(var(--blur-glass));
-    backdrop-filter: blur(var(--blur-glass));
-    color: var(--color-text-primary);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--radius-lg);
-    min-width: 280px;
-    padding: 12px;
-    font-size: 14px;
-    font-weight: 600;
-    text-align: left;
-    box-shadow: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    color: var(--color-text-primary); border: 1px solid var(--borda-vidro);
+    border-radius: var(--radius-lg); min-width: 280px; padding: 12px;
+    font-size: 14px; font-weight: 600; text-align: left; box-shadow: var(--sombra-painel);
   }
-  .btn-adicionar-lista:hover { background-color: rgba(58, 38, 26, 0.85); }
+  .btn-adicionar-lista:hover { background-color: var(--hover-forte); }
   .nova-lista {
     background-color: var(--color-surface-dark);
-    -webkit-backdrop-filter: blur(var(--blur-glass));
-    backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--radius-lg);
-    width: 280px;
-    min-width: 280px;
-    padding: 10px;
-    box-shadow: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
+    width: 280px; min-width: 280px; padding: 10px; box-shadow: var(--sombra-painel);
   }
   .nova-lista input {
-    width: 100%;
-    border: 2px solid var(--color-primary);
-    border-radius: 6px;
-    padding: 8px 10px;
-    outline: none;
-    background: rgba(255, 255, 255, 0.10);
-    color: #fff;
+    width: 100%; border: 2px solid var(--color-primary); border-radius: 6px;
+    padding: 8px 10px; outline: none; background: var(--campo-bg); color: var(--color-text-primary);
   }
   .nova-lista .compositor-acoes { margin-top: 8px; }
 
-  /* ---------- Estado vazio ---------- */
-  .vazio {
-    flex: 0 1 auto;
-    align-self: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    text-align: center;
-    padding: 36px 32px;
-    margin: auto;
-    max-width: 560px;
-    color: var(--color-text-secondary);
-    background-color: var(--color-surface-dark);
-    -webkit-backdrop-filter: blur(var(--blur-glass));
-    backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--radius-lg);
-    box-shadow: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  /* ---------- Visualização em lista ---------- */
+  .lista-visao {
+    flex: 1; overflow-y: auto; padding: 12px 16px; min-height: 0;
+    display: flex; flex-direction: column; gap: 16px;
   }
-  .vazio h2 { color: var(--color-text-primary); font-size: 22px; }
-  .vazio p { max-width: 460px; line-height: 1.5; }
+  .lista-grupo {
+    background-color: var(--color-surface-dark);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
+    box-shadow: var(--sombra-painel); padding: 12px; color: var(--color-text-primary);
+  }
+  .lista-grupo h3 { font-size: 14px; margin-bottom: 8px; display: flex; gap: 8px; align-items: center; }
+  .lista-linha {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    background: var(--color-surface-card); color: var(--texto-escuro);
+    border: none; border-radius: var(--radius-sm); padding: 10px 12px;
+    font-size: 14px; text-align: left; margin-top: 6px; cursor: pointer;
+  }
+  .lista-linha:hover { box-shadow: 0 4px 14px rgba(35, 20, 12, 0.28); }
+  .lista-linha .etiqueta { margin-bottom: 0; flex-shrink: 0; }
+  .lista-linha .titulo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lista-linha .prazo { flex-shrink: 0; }
+  .lista-vazia { color: var(--color-text-secondary); font-size: 13px; text-align: center; padding: 12px; }
 
-  /* ---------- Menu suspenso ---------- */
+  /* ---------- Estado vazio / busca sem resultado / arquivados ---------- */
+  .vazio, .busca-vazia, .painel-arquivados {
+    flex: 0 1 auto; align-self: center;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; text-align: center; padding: 36px 32px; margin: auto;
+    max-width: 560px; color: var(--color-text-secondary);
+    background-color: var(--color-surface-dark);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
+    box-shadow: var(--sombra-painel);
+  }
+  .vazio h2, .busca-vazia h2, .painel-arquivados h2 { color: var(--color-text-primary); font-size: 22px; }
+  .vazio p, .busca-vazia p, .painel-arquivados p { max-width: 460px; line-height: 1.5; }
+  .painel-arquivados { align-self: stretch; margin: 12px 16px auto; max-width: none; align-items: stretch; text-align: left; }
+  .painel-arquivados h2, .painel-arquivados > p { text-align: center; align-self: center; }
+  .arquivado-linha {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--color-surface-card); color: var(--texto-escuro);
+    border-radius: var(--radius-sm); padding: 12px 14px; font-size: 14px;
+  }
+  .arquivado-linha .cor-dot { flex-shrink: 0; }
+  .arquivado-linha .nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .arquivado-linha .info { color: rgba(45, 30, 22, 0.6); font-size: 12px; white-space: nowrap; }
+  html[data-theme="claro"] .arquivado-linha .info { color: rgba(58, 42, 30, 0.6); }
+
+  /* ---------- Alternador de visualização ---------- */
+  .alternador-visao {
+    position: fixed; right: 16px; bottom: 16px; z-index: 70;
+    display: flex; gap: 4px; padding: 4px;
+    background-color: var(--color-surface-dark);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: 999px;
+    box-shadow: var(--sombra-painel);
+  }
+  .alternador-visao button {
+    width: 40px; height: 36px; border: none; border-radius: 999px;
+    background: transparent; color: var(--color-text-secondary); font-size: 16px; line-height: 1;
+  }
+  .alternador-visao button:hover { background: var(--hover); color: var(--color-text-primary); }
+  .alternador-visao button.ativo { background: var(--color-surface-card); color: var(--texto-escuro); }
+  .alternador-visao button svg { width: 18px; height: 18px; vertical-align: -3px; }
+
+  /* ---------- Menu suspenso / notificações ---------- */
   .menu {
-    position: fixed;
-    background: rgba(45, 30, 22, 0.92);
-    -webkit-backdrop-filter: blur(var(--blur-glass));
-    backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 16px;
+    position: fixed; background: var(--painel);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: 16px;
     box-shadow: 0 8px 28px rgba(35, 20, 12, 0.35);
-    padding: 6px;
-    z-index: 60;
-    min-width: 200px;
+    padding: 6px; z-index: 60; min-width: 200px;
   }
   .menu button {
-    display: block;
-    width: 100%;
-    text-align: left;
-    background: transparent;
-    border: none;
-    border-radius: 6px;
-    padding: 8px 10px;
-    font-size: 14px;
+    display: block; width: 100%; text-align: left; background: transparent;
+    border: none; border-radius: 6px; padding: 8px 10px; font-size: 14px;
     color: var(--color-text-primary);
   }
-  .menu button:hover { background: rgba(255, 255, 255, 0.10); }
+  .menu button:hover { background: var(--hover); }
   .menu button.perigo { color: #ff8a75; }
+  html[data-theme="claro"] .menu button.perigo { color: #bf2600; }
   .menu button.perigo:hover { background: rgba(235, 90, 70, 0.25); }
-  .menu button:disabled { color: rgba(255, 255, 255, 0.35); cursor: default; background: transparent; }
+  .menu button:disabled { color: var(--color-text-secondary); opacity: 0.5; cursor: default; background: transparent; }
+  .menu .rotulo { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--color-text-secondary); padding: 6px 10px 2px; }
+  .menu .notif-vazia { padding: 10px; font-size: 13px; color: var(--color-text-secondary); }
+  .menu button.notif { white-space: normal; line-height: 1.4; }
+  .menu button.notif small { display: block; color: var(--color-text-secondary); font-size: 12px; margin-top: 2px; }
+  .menu button.notif .tag-atrasado { color: #ff8a75; font-weight: 700; }
+  html[data-theme="claro"] .menu button.notif .tag-atrasado { color: #bf2600; }
+  .menu button.notif .tag-hoje { color: var(--color-primary); font-weight: 700; }
 
   /* ---------- Modais ---------- */
   .modal-fundo {
-    position: fixed;
-    inset: 0;
-    background: rgba(35, 20, 12, 0.55);
-    display: none;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 48px 16px 16px;
-    z-index: 50;
+    position: fixed; inset: 0; background: rgba(35, 20, 12, 0.55);
+    display: none; align-items: flex-start; justify-content: center;
+    padding: 48px 16px 16px; z-index: 50;
   }
   .modal-fundo.aberto { display: flex; }
   .modal {
-    background: rgba(45, 30, 22, 0.92);
-    -webkit-backdrop-filter: blur(var(--blur-glass));
-    backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--radius-md);
-    width: 560px;
-    max-width: 100%;
-    max-height: calc(100vh - 96px);
-    overflow-y: auto;
-    padding: 20px;
-    box-shadow: 0 12px 40px rgba(35, 20, 12, 0.40);
-    color: var(--color-text-primary);
+    background: var(--painel);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: var(--radius-md);
+    width: 560px; max-width: 100%; max-height: calc(100vh - 96px);
+    overflow-y: auto; padding: 20px;
+    box-shadow: 0 12px 40px rgba(35, 20, 12, 0.40); color: var(--color-text-primary);
   }
   .modal h2 { font-size: 18px; margin-bottom: 16px; }
   .modal label { display: block; font-size: 13px; font-weight: 700; color: var(--color-text-secondary); margin: 14px 0 6px; }
   .modal input[type="text"], .modal textarea, .modal select, .modal input[type="date"] {
-    width: 100%;
-    border: 2px solid rgba(255, 255, 255, 0.18);
-    border-radius: 6px;
-    padding: 9px 10px;
-    outline: none;
-    background: rgba(255, 255, 255, 0.08);
-    color: #fff;
+    width: 100%; border: 2px solid var(--campo-borda); border-radius: 6px;
+    padding: 9px 10px; outline: none; background: var(--campo-bg); color: var(--color-text-primary);
   }
   .modal input[type="text"]:focus, .modal textarea:focus, .modal select:focus, .modal input[type="date"]:focus { border-color: var(--color-primary); }
   .modal textarea { min-height: 90px; resize: vertical; }
   .modal-acoes { display: flex; gap: 8px; margin-top: 20px; justify-content: flex-end; }
   .modal-acoes .spacer { flex: 1; }
+  .modal p { font-size: 14px; line-height: 1.5; color: var(--color-text-secondary); }
+  .modal .link-linha { display: flex; gap: 8px; }
+  .modal .link-linha input { flex: 1; min-width: 0; }
   .modelo-opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .modelo-opcao {
-    border: 2px solid rgba(255, 255, 255, 0.15);
-    border-radius: 10px;
-    padding: 12px;
-    cursor: pointer;
-    text-align: left;
-    background: rgba(255, 255, 255, 0.06);
-    color: var(--color-text-primary);
+    border: 2px solid var(--campo-borda); border-radius: 10px; padding: 12px;
+    cursor: pointer; text-align: left; background: var(--campo-bg); color: var(--color-text-primary);
   }
   .modelo-opcao.selecionado { border-color: var(--color-primary); background: rgba(245, 158, 11, 0.15); }
   .modelo-opcao strong { display: block; font-size: 14px; margin-bottom: 6px; }
   .modelo-opcao span { font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; display: block; }
   .modelo-opcao .mini-colunas { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
   .modelo-opcao .mini-colunas i {
-    font-style: normal; font-size: 11px; background: rgba(255, 255, 255, 0.12);
-    border-radius: 4px; padding: 2px 6px; color: rgba(255, 255, 255, 0.8);
+    font-style: normal; font-size: 11px; background: var(--hover);
+    border-radius: 4px; padding: 2px 6px; color: var(--color-text-secondary);
   }
   .cores-modal { display: flex; gap: 8px; flex-wrap: wrap; }
   .cores-modal .cor-dot { width: 28px; height: 28px; }
   .cores-modal .cor-dot.ativa { box-shadow: 0 0 0 2px var(--color-primary); }
+  .config-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--campo-borda); }
+  .config-linha:last-child { border-bottom: none; }
+  .config-linha .rotulo { font-size: 14px; font-weight: 600; }
+  .config-linha .descricao { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+  .config-stats { font-size: 14px; line-height: 1.8; }
 
   /* ---------- Toasts ---------- */
   .toasts {
-    position: fixed;
-    right: 16px;
-    bottom: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    z-index: 80;
+    position: fixed; left: calc(var(--sidebar-largura) + 16px); bottom: 16px;
+    display: flex; flex-direction: column; gap: 8px; z-index: 80; max-width: min(420px, calc(100vw - 32px));
   }
   .toast {
-    background: rgba(45, 30, 22, 0.92);
-    -webkit-backdrop-filter: blur(var(--blur-glass));
-    backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    color: #fff;
-    border-radius: var(--radius-sm);
-    padding: 12px 16px;
-    font-size: 14px;
+    background: var(--painel);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); color: var(--color-text-primary);
+    border-radius: var(--radius-sm); padding: 12px 14px; font-size: 14px;
     box-shadow: 0 4px 16px rgba(35, 20, 12, 0.40);
-    max-width: 360px;
+    display: flex; align-items: center; gap: 10px;
   }
-  .toast.erro { background: #bf2600; }
+  .toast .marca-ok {
+    flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+    background: #61bd4f; color: #fff; display: flex; align-items: center;
+    justify-content: center; font-size: 13px; font-weight: 700;
+  }
+  .toast.erro .marca-ok { background: #eb5a46; }
+  .toast .texto { flex: 1; }
+  .toast .fechar {
+    background: transparent; border: none; font-size: 16px; line-height: 1;
+    color: var(--color-text-secondary); padding: 2px 4px; border-radius: 4px; flex-shrink: 0;
+  }
+  .toast .fechar:hover { background: var(--hover); color: var(--color-text-primary); }
 
+  @media (max-width: 1024px) {
+    .sidebar {
+      position: fixed; left: 0; top: 0; bottom: 0;
+      transform: translateX(-105%); transition: transform 0.2s ease;
+    }
+    .sidebar.aberta { transform: translateX(0); }
+    .btn-menu-lateral { display: block; }
+    .toasts { left: 16px; }
+  }
   @media (max-width: 768px) {
-    .appbar select { max-width: 140px; }
-    .modelo-opcoes { grid-template-columns: 1fr; }
-    .quadro { display: flex; overflow-x: auto; gap: 12px; }
+    .navbar { padding: 10px 10px 0; gap: 8px; }
+    .barra-quadro { margin: 8px 10px 0; padding: 8px 8px 8px 12px; gap: 8px; flex-wrap: wrap; border-radius: var(--radius-md); }
+    .seletor-quadro { max-width: 44vw; }
+    .quadro { display: flex; overflow-x: auto; gap: 12px; padding: 10px; }
     .coluna { flex: 0 0 280px; }
+    .modelo-opcoes { grid-template-columns: 1fr; }
+    .lista-linha .prazo { display: none; }
+    .btn .rotulo-compartilhar { display: none; }
+    .alternador-visao { right: 10px; bottom: 10px; }
   }
 </style>
 </head>
 <body>
+<div class="fundo-sidebar" id="fundo-sidebar"></div>
+<div class="app">
 
-<header class="appbar">
-  <div class="appbar-pilula">
+  <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
     <div class="marca">
       <span class="logo"><i></i><i></i><i></i></span>
       Fluxo
     </div>
-    <select id="seletor-quadros" aria-label="Quadro atual"></select>
-    <button class="btn" id="btn-novo-quadro" type="button">+ Criar quadro</button>
-    <div class="spacer"></div>
-    <button class="btn" id="btn-excluir-quadro" type="button">Excluir quadro</button>
-  </div>
-</header>
+    <nav class="nav" aria-label="Seções">
+      <button type="button" class="nav-item ativo" id="nav-quadros"><span class="icone">▦</span> Quadros</button>
+      <button type="button" class="nav-item" id="nav-arquivados"><span class="icone">▣</span> Arquivados</button>
+      <button type="button" class="nav-item" id="nav-config"><span class="icone">⚙</span> Configurações</button>
+    </nav>
+    <button type="button" class="btn-novo-quadro-lateral" id="btn-novo-quadro">+ Novo quadro</button>
+    <div class="sidebar-rodape">
+      <div class="tema-toggle" role="group" aria-label="Tema">
+        <button type="button" id="btn-tema-claro" title="Tema claro" aria-label="Tema claro">☀</button>
+        <button type="button" id="btn-tema-escuro" title="Tema escuro" aria-label="Tema escuro">☾</button>
+      </div>
+      <div class="perfil"><span class="avatar">EA</span><span>Elison Araujo</span></div>
+    </div>
+  </aside>
 
-<div id="conteudo" style="display: contents;">
-  <div class="barra-quadro" id="barra-quadro" hidden>
-    <div class="nome-quadro" id="nome-quadro" title="Clique para renomear"></div>
-    <div class="cores" id="cores-quadro" title="Cor de fundo do quadro"></div>
-  </div>
+  <div class="principal">
+    <header class="navbar">
+      <button type="button" class="btn-menu-lateral" id="btn-menu-lateral" aria-label="Abrir menu">☰</button>
+      <div class="busca">
+        <span class="icone-busca" aria-hidden="true">⌕</span>
+        <input type="text" id="busca" placeholder="Buscar em seus quadros..." aria-label="Buscar em seus quadros" autocomplete="off">
+        <button type="button" class="limpar-busca" id="btn-limpar-busca" title="Limpar busca" aria-label="Limpar busca" hidden>×</button>
+        <div class="resultados-busca" id="resultados-busca" hidden></div>
+      </div>
+      <button type="button" class="btn-circulo" id="btn-notificacoes" aria-label="Notificações">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span class="bolinha" id="bolinha-notif" hidden></span>
+      </button>
+      <button type="button" class="btn-circulo" id="btn-criacao-rapida" aria-label="Criar cartão rapidamente" title="Criar cartão">+</button>
+    </header>
 
-  <main class="quadro" id="quadro"></main>
+    <div class="barra-quadro" id="barra-quadro" hidden>
+      <div id="area-nome-quadro">
+        <select id="seletor-quadros" aria-label="Quadro atual"></select>
+        <span class="chevron" aria-hidden="true">⌄</span>
+      </div>
+      <div class="cores" id="cores-quadro" title="Cor de fundo do quadro"></div>
+      <button type="button" class="cor-dot" id="btn-cor-personalizada" title="Adicionar cor personalizada" aria-label="Adicionar cor personalizada">+</button>
+      <input type="color" id="input-cor" hidden aria-label="Escolher cor personalizada">
+      <div class="spacer"></div>
+      <button class="btn" id="btn-compartilhar" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span class="rotulo-compartilhar"> Compartilhar</span>
+      </button>
+      <button class="btn" id="btn-mais" type="button" aria-haspopup="menu">··· Mais ⌄</button>
+    </div>
 
-  <div class="vazio" id="vazio" hidden>
-    <h2>Nenhum quadro ainda</h2>
-    <p>Crie seu primeiro quadro e organize o trabalho em colunas e cartões. Escolha o quadro em branco ou o modelo de consultório médico — sem cartões de exemplo, só o seu trabalho de verdade.</p>
-    <button class="btn btn-primario" id="btn-novo-quadro-vazio" type="button">+ Criar meu primeiro quadro</button>
+    <main class="quadro" id="quadro"></main>
+    <div class="lista-visao" id="lista-visao" hidden></div>
+
+    <div class="busca-vazia" id="busca-vazia" hidden>
+      <h2>Nenhum resultado</h2>
+      <p id="busca-vazia-texto"></p>
+      <button class="btn btn-primario" id="btn-limpar-busca-vazia" type="button">Limpar busca</button>
+    </div>
+
+    <div class="vazio" id="vazio" hidden>
+      <h2>Nenhum quadro ainda</h2>
+      <p>Crie seu primeiro quadro e organize o trabalho em colunas e cartões. Escolha o quadro em branco ou o modelo de consultório médico — sem cartões de exemplo, só o seu trabalho de verdade.</p>
+      <button class="btn btn-primario" id="btn-novo-quadro-vazio" type="button">+ Criar meu primeiro quadro</button>
+    </div>
+
+    <div class="painel-arquivados" id="arquivados" hidden>
+      <h2>Quadros arquivados</h2>
+      <p>Os quadros arquivados ficam fora do seletor, mas os dados continuam salvos. Restaure para voltar a usar ou exclua definitivamente.</p>
+      <div id="lista-arquivados" style="display: flex; flex-direction: column; gap: 8px;"></div>
+    </div>
   </div>
+</div>
+
+<div class="alternador-visao" id="alternador-visao" role="group" aria-label="Visualização" hidden>
+  <button type="button" id="btn-visao-kanban" title="Visualização Kanban" aria-label="Visualização Kanban">▦</button>
+  <button type="button" id="btn-visao-lista" title="Visualização em lista" aria-label="Visualização em lista">☰</button>
+  <button type="button" id="btn-tela-cheia" title="Tela cheia" aria-label="Tela cheia">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+  </button>
 </div>
 
 <!-- Modal: novo quadro -->
@@ -587,8 +722,57 @@
   </div>
 </div>
 
-<div class="toasts" id="toasts"></div>
+<!-- Modal: compartilhar -->
+<div class="modal-fundo" id="modal-compartilhar">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Compartilhar quadro">
+    <h2>Compartilhar quadro</h2>
+    <p>Quem abrir este link vê o quadro (o Fluxo é de uso individual, sem login — não há convites nem permissões de acesso).</p>
+    <label for="link-compartilhar">Link do quadro</label>
+    <div class="link-linha">
+      <input type="text" id="link-compartilhar" readonly>
+      <button class="btn btn-primario" id="btn-copiar-link" type="button">Copiar link</button>
+    </div>
+    <div class="modal-acoes">
+      <button class="btn btn-neutro" id="btn-fechar-compartilhar" type="button">Fechar</button>
+    </div>
+  </div>
+</div>
 
+<!-- Modal: configurações -->
+<div class="modal-fundo" id="modal-config">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Configurações">
+    <h2>Configurações</h2>
+    <div class="config-linha">
+      <div>
+        <div class="rotulo">Tema</div>
+        <div class="descricao">Claro ou escuro — a escolha fica salva neste navegador.</div>
+      </div>
+      <div class="tema-toggle" role="group" aria-label="Tema">
+        <button type="button" id="btn-tema-claro-modal" title="Tema claro" aria-label="Tema claro">☀</button>
+        <button type="button" id="btn-tema-escuro-modal" title="Tema escuro" aria-label="Tema escuro">☾</button>
+      </div>
+    </div>
+    <div class="config-linha">
+      <div>
+        <div class="rotulo">Seus dados</div>
+        <div class="descricao">Quadros e cartões salvos no banco do Fluxo.</div>
+      </div>
+      <div class="config-stats" id="config-stats">—</div>
+    </div>
+    <div class="config-linha">
+      <div>
+        <div class="rotulo">Esquecer quadro atual</div>
+        <div class="descricao">Limpa a lembrança de qual quadro abrir na próxima vez.</div>
+      </div>
+      <button class="btn btn-neutro" id="btn-esquecer-quadro" type="button">Esquecer</button>
+    </div>
+    <div class="modal-acoes">
+      <button class="btn btn-neutro" id="btn-fechar-config" type="button">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
 <script>
 "use strict";
 const CORES_QUADRO = ["#0079bf", "#519839", "#d29034", "#b04632", "#89609e", "#00aecc"];
@@ -596,15 +780,23 @@ const PRIORIDADE_LABEL = { alta: "Alta", media: "Média", baixa: "Baixa" };
 
 const $ = (s) => document.querySelector(s);
 const quadroEl = $("#quadro");
+const listaEl = $("#lista-visao");
 const vazioEl = $("#vazio");
+const buscaVaziaEl = $("#busca-vazia");
+const arquivadosEl = $("#arquivados");
 const barraQuadroEl = $("#barra-quadro");
 const seletorEl = $("#seletor-quadros");
+const buscaEl = $("#busca");
+const alternadorEl = $("#alternador-visao");
 
 let quadros = [];
 let quadro = null;          // quadro completo aberto
 let cartaoAberto = null;    // cartão no modal
 let modeloEscolhido = "branco";
 let corEscolhida = CORES_QUADRO[0];
+let visaoAtual = "quadros"; // "quadros" | "arquivados"
+let modoVisao = localStorage.getItem("fluxo-visao") === "lista" ? "lista" : "kanban";
+let buscaTermo = "";
 
 async function api(caminho, metodo = "GET", corpo) {
   const res = await fetch(caminho, {
@@ -621,9 +813,22 @@ async function api(caminho, metodo = "GET", corpo) {
 function toast(msg, erro = false) {
   const el = document.createElement("div");
   el.className = "toast" + (erro ? " erro" : "");
-  el.textContent = msg;
+  const ok = document.createElement("span");
+  ok.className = "marca-ok";
+  ok.textContent = erro ? "!" : "✓";
+  const txt = document.createElement("span");
+  txt.className = "texto";
+  txt.textContent = msg;
+  const x = document.createElement("button");
+  x.type = "button";
+  x.className = "fechar";
+  x.textContent = "×";
+  x.setAttribute("aria-label", "Fechar notificação");
+  const remover = () => el.remove();
+  x.addEventListener("click", remover);
+  el.append(ok, txt, x);
   $("#toasts").appendChild(el);
-  setTimeout(() => el.remove(), 4000);
+  setTimeout(remover, 4000);
 }
 
 function erroApi(e) { toast(e.message || "Algo deu errado.", true); }
@@ -634,11 +839,37 @@ function formatarData(iso) {
   return d + "/" + m + "/" + a;
 }
 
-function estaAtrasado(iso) {
-  if (!iso) return false;
+function hojeIso() {
   const hoje = new Date();
-  const hojeIso = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
-  return iso < hojeIso;
+  return hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
+}
+
+function estaAtrasado(iso) { return !!iso && iso < hojeIso(); }
+function venceHoje(iso) { return !!iso && iso === hojeIso(); }
+
+/* ------------------------- Tema claro/escuro ------------------------- */
+
+function aplicarTema(tema) {
+  const t = tema === "claro" ? "claro" : "escuro";
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("fluxo-tema", t); } catch (e) { /* sem storage */ }
+  for (const id of ["#btn-tema-claro", "#btn-tema-claro-modal"]) {
+    const b = $(id); if (b) b.classList.toggle("ativo", t === "claro");
+  }
+  for (const id of ["#btn-tema-escuro", "#btn-tema-escuro-modal"]) {
+    const b = $(id); if (b) b.classList.toggle("ativo", t === "escuro");
+  }
+}
+
+/* ------------------------- Sidebar (mobile) ------------------------- */
+
+function abrirSidebar() {
+  $("#sidebar").classList.add("aberta");
+  $("#fundo-sidebar").classList.add("aberto");
+}
+function fecharSidebar() {
+  $("#sidebar").classList.remove("aberta");
+  $("#fundo-sidebar").classList.remove("aberto");
 }
 
 /* ------------------------- Carregamento ------------------------- */
@@ -648,10 +879,14 @@ async function carregarQuadros() {
     quadros = await api("/api/quadros");
   } catch (e) { erroApi(e); quadros = []; }
   renderizarSeletor();
+  const param = new URLSearchParams(location.search).get("quadro");
   const salvo = localStorage.getItem("fluxo-quadro-atual");
-  const alvo = quadros.find((q) => String(q.id) === salvo) || quadros[0];
+  const alvo = quadros.find((q) => String(q.id) === param)
+    || quadros.find((q) => String(q.id) === salvo)
+    || quadros[0];
   if (alvo) await abrirQuadro(alvo.id);
   else mostrarVazio();
+  atualizarSino();
 }
 
 function renderizarSeletor() {
@@ -670,6 +905,7 @@ async function abrirQuadro(id) {
     quadro = await api("/api/quadros/" + id);
     localStorage.setItem("fluxo-quadro-atual", String(id));
     renderizarSeletor();
+    mostrarVisaoQuadros();
     renderizarQuadro();
   } catch (e) { erroApi(e); }
 }
@@ -677,9 +913,193 @@ async function abrirQuadro(id) {
 function mostrarVazio() {
   quadro = null;
   barraQuadroEl.hidden = true;
-  quadroEl.innerHTML = "";
+  quadroEl.hidden = true;
+  listaEl.hidden = true;
+  buscaVaziaEl.hidden = true;
+  arquivadosEl.hidden = true;
+  alternadorEl.hidden = true;
   document.documentElement.style.removeProperty("--cor-quadro");
   vazioEl.hidden = false;
+}
+
+/* ------------------------- Visões: quadros / arquivados ------------------------- */
+
+function atualizarNav() {
+  $("#nav-quadros").classList.toggle("ativo", visaoAtual === "quadros");
+  $("#nav-arquivados").classList.toggle("ativo", visaoAtual === "arquivados");
+  $("#nav-config").classList.toggle("ativo", false);
+}
+
+function mostrarVisaoQuadros() {
+  visaoAtual = "quadros";
+  atualizarNav();
+  arquivadosEl.hidden = true;
+  if (quadro) {
+    barraQuadroEl.hidden = false;
+    alternadorEl.hidden = false;
+  }
+}
+
+async function mostrarArquivados() {
+  visaoAtual = "arquivados";
+  atualizarNav();
+  fecharSidebar();
+  barraQuadroEl.hidden = true;
+  quadroEl.hidden = true;
+  listaEl.hidden = true;
+  vazioEl.hidden = true;
+  buscaVaziaEl.hidden = true;
+  alternadorEl.hidden = true;
+  arquivadosEl.hidden = false;
+  await renderizarArquivados();
+}
+
+async function renderizarArquivados() {
+  let lista;
+  try {
+    lista = await api("/api/quadros/arquivados");
+  } catch (e) { erroApi(e); return; }
+  const filtrados = buscaTermo
+    ? lista.filter((q) => q.nome.toLowerCase().includes(buscaTermo))
+    : lista;
+  const el = $("#lista-arquivados");
+  el.innerHTML = "";
+  if (filtrados.length === 0) {
+    const msg = document.createElement("p");
+    msg.style.textAlign = "center";
+    msg.textContent = buscaTermo
+      ? "Nenhum quadro arquivado com esse nome."
+      : "Nenhum quadro arquivado.";
+    el.appendChild(msg);
+    return;
+  }
+  for (const q of filtrados) {
+    const linha = document.createElement("div");
+    linha.className = "arquivado-linha";
+    const dot = document.createElement("span");
+    dot.className = "cor-dot";
+    dot.style.backgroundColor = q.cor;
+    linha.appendChild(dot);
+    const nome = document.createElement("span");
+    nome.className = "nome";
+    nome.textContent = q.nome;
+    linha.appendChild(nome);
+    const info = document.createElement("span");
+    info.className = "info";
+    info.textContent = q.totalCartoes + (q.totalCartoes === 1 ? " cartão" : " cartões");
+    linha.appendChild(info);
+    const btnRestaurar = document.createElement("button");
+    btnRestaurar.type = "button";
+    btnRestaurar.className = "btn btn-neutro";
+    btnRestaurar.textContent = "Restaurar";
+    btnRestaurar.addEventListener("click", async () => {
+      try {
+        await api("/api/quadros/" + q.id, "PUT", { arquivado: false });
+        toast("Quadro restaurado.");
+        await renderizarArquivados();
+        await carregarQuadros();
+      } catch (e) { erroApi(e); }
+    });
+    linha.appendChild(btnRestaurar);
+    const btnExcluir = document.createElement("button");
+    btnExcluir.type = "button";
+    btnExcluir.className = "btn btn-perigo";
+    btnExcluir.textContent = "Excluir";
+    btnExcluir.addEventListener("click", async () => {
+      if (!confirm('Excluir definitivamente o quadro "' + q.nome + '" com todas as listas e cartões?')) return;
+      try {
+        await api("/api/quadros/" + q.id, "DELETE");
+        toast("Quadro excluído definitivamente.");
+        await renderizarArquivados();
+        await carregarQuadros();
+      } catch (e) { erroApi(e); }
+    });
+    linha.appendChild(btnExcluir);
+    el.appendChild(linha);
+  }
+}
+
+async function arquivarQuadroAtual() {
+  if (!quadro) return;
+  try {
+    await api("/api/quadros/" + quadro.id, "PUT", { arquivado: true });
+    toast("Quadro arquivado.");
+    localStorage.removeItem("fluxo-quadro-atual");
+    await carregarQuadros();
+  } catch (e) { erroApi(e); }
+}
+
+async function duplicarQuadroAtual() {
+  if (!quadro) return;
+  try {
+    const copia = await api("/api/quadros/" + quadro.id + "/duplicar", "POST");
+    toast("Quadro duplicado.");
+    await carregarQuadros();
+    await abrirQuadro(copia.id);
+  } catch (e) { erroApi(e); }
+}
+
+/* ------------------------- Busca global ------------------------- */
+
+function cartaoCorresponde(cartao) {
+  if (!buscaTermo) return true;
+  const campos = [
+    cartao.titulo,
+    cartao.descricao || "",
+    PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade,
+    cartao.dataLimite || "",
+    formatarData(cartao.dataLimite),
+  ].join(" ").toLowerCase();
+  return campos.includes(buscaTermo);
+}
+
+function cartoesVisiveis() {
+  if (!quadro) return 0;
+  return quadro.colunas.reduce((n, c) => n + c.cartoes.filter(cartaoCorresponde).length, 0);
+}
+
+function aplicarBusca() {
+  buscaTermo = buscaEl.value.trim().toLowerCase();
+  $("#btn-limpar-busca").hidden = !buscaEl.value;
+  renderizarResultadosBusca();
+  if (visaoAtual === "arquivados") {
+    renderizarArquivados();
+  } else if (quadro) {
+    renderizarQuadro();
+  }
+}
+
+function renderizarResultadosBusca() {
+  const box = $("#resultados-busca");
+  box.innerHTML = "";
+  if (!buscaTermo) { box.hidden = true; return; }
+  const outros = quadros.filter((q) => (!quadro || q.id !== quadro.id) && q.nome.toLowerCase().includes(buscaTermo));
+  if (outros.length === 0) { box.hidden = true; return; }
+  const rotulo = document.createElement("div");
+  rotulo.className = "rotulo";
+  rotulo.textContent = "Quadros";
+  box.appendChild(rotulo);
+  for (const q of outros) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "Abrir quadro: " + q.nome;
+    b.addEventListener("click", async () => {
+      box.hidden = true;
+      limparBusca();
+      await abrirQuadro(q.id);
+    });
+    box.appendChild(b);
+  }
+  box.hidden = false;
+}
+
+function limparBusca() {
+  buscaEl.value = "";
+  buscaTermo = "";
+  $("#btn-limpar-busca").hidden = true;
+  $("#resultados-busca").hidden = true;
+  if (visaoAtual === "arquivados") renderizarArquivados();
+  else if (quadro) renderizarQuadro();
 }
 
 /* ------------------------- Render do quadro ------------------------- */
@@ -687,18 +1107,57 @@ function mostrarVazio() {
 function renderizarQuadro() {
   if (!quadro) { mostrarVazio(); return; }
   vazioEl.hidden = true;
+  arquivadosEl.hidden = true;
   barraQuadroEl.hidden = false;
+  alternadorEl.hidden = false;
   // A cor do quadro vira variável CSS no <html>: o véu sutil sobre o
-  // vidro escuro é feito só com CSS (ver .coluna, .appbar-pilula).
-  // Sem tocar no resto.
+  // vidro escuro é feito só com CSS (ver .coluna, .barra-quadro).
   document.documentElement.style.setProperty("--cor-quadro", quadro.cor);
 
-  const nomeEl = $("#nome-quadro");
-  nomeEl.textContent = quadro.nome;
+  renderizarCoresQuadro();
+  atualizarAlternador();
 
+  const total = cartoesVisiveis();
+  if (buscaTermo && total === 0) {
+    quadroEl.hidden = true;
+    listaEl.hidden = true;
+    $("#busca-vazia-texto").textContent = 'Nenhum cartão encontrado para "' + buscaEl.value.trim() + '".';
+    buscaVaziaEl.hidden = false;
+    return;
+  }
+  buscaVaziaEl.hidden = true;
+  if (modoVisao === "lista") {
+    quadroEl.hidden = true;
+    listaEl.hidden = false;
+    renderizarLista();
+  } else {
+    listaEl.hidden = true;
+    quadroEl.hidden = false;
+    quadroEl.innerHTML = "";
+    for (const coluna of quadro.colunas) {
+      const visiveis = coluna.cartoes.filter(cartaoCorresponde);
+      if (buscaTermo && visiveis.length === 0) continue;
+      quadroEl.appendChild(criarColunaEl(coluna, visiveis));
+    }
+    quadroEl.appendChild(criarBotaoNovaLista());
+  }
+}
+
+function coresDisponiveis() {
+  let personalizadas = [];
+  try {
+    personalizadas = JSON.parse(localStorage.getItem("fluxo-cores-personalizadas") || "[]");
+    if (!Array.isArray(personalizadas)) personalizadas = [];
+  } catch (e) { personalizadas = []; }
+  const todas = [...CORES_QUADRO, ...personalizadas];
+  if (quadro && !todas.includes(quadro.cor.toLowerCase())) todas.push(quadro.cor.toLowerCase());
+  return todas;
+}
+
+function renderizarCoresQuadro() {
   const coresEl = $("#cores-quadro");
   coresEl.innerHTML = "";
-  for (const cor of CORES_QUADRO) {
+  for (const cor of coresDisponiveis()) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "cor-dot" + (quadro.cor.toLowerCase() === cor ? " ativa" : "");
@@ -707,15 +1166,9 @@ function renderizarQuadro() {
     b.addEventListener("click", () => mudarCorQuadro(cor));
     coresEl.appendChild(b);
   }
-
-  quadroEl.innerHTML = "";
-  for (const coluna of quadro.colunas) {
-    quadroEl.appendChild(criarColunaEl(coluna));
-  }
-  quadroEl.appendChild(criarBotaoNovaLista());
 }
 
-function criarColunaEl(coluna) {
+function criarColunaEl(coluna, cartoes) {
   const col = document.createElement("section");
   col.className = "coluna";
   col.dataset.colunaId = coluna.id;
@@ -732,8 +1185,8 @@ function criarColunaEl(coluna) {
 
   const cont = document.createElement("span");
   cont.className = "contador";
-  cont.textContent = coluna.cartoes.length;
-  cont.title = coluna.cartoes.length + (coluna.cartoes.length === 1 ? " cartão" : " cartões");
+  cont.textContent = cartoes.length;
+  cont.title = cartoes.length + (cartoes.length === 1 ? " cartão" : " cartões");
   cab.appendChild(cont);
 
   const menuBtn = document.createElement("button");
@@ -751,13 +1204,13 @@ function criarColunaEl(coluna) {
   lista.dataset.colunaId = coluna.id;
   lista.addEventListener("dragover", onArrastarSobre);
   lista.addEventListener("drop", onSoltar);
-  if (coluna.cartoes.length === 0) {
+  if (cartoes.length === 0) {
     const vazio = document.createElement("div");
     vazio.className = "coluna-vazia";
     vazio.textContent = "Nenhum cartão aqui ainda.";
     lista.appendChild(vazio);
   }
-  for (const cartao of coluna.cartoes) {
+  for (const cartao of cartoes) {
     lista.appendChild(criarCartaoEl(cartao));
   }
   col.appendChild(lista);
@@ -778,16 +1231,13 @@ function criarColunaEl(coluna) {
 function criarCartaoEl(cartao) {
   const el = document.createElement("article");
   el.className = "cartao";
-  el.draggable = true;
+  el.draggable = !buscaTermo;
   el.dataset.cartaoId = cartao.id;
-  el.dataset.colunaId = el.closest ? "" : "";
 
-  if (cartao.prioridade !== "media" || true) {
-    const et = document.createElement("span");
-    et.className = "etiqueta " + cartao.prioridade;
-    et.textContent = PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade;
-    el.appendChild(et);
-  }
+  const et = document.createElement("span");
+  et.className = "etiqueta " + cartao.prioridade;
+  et.textContent = PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade;
+  el.appendChild(et);
   const titulo = document.createElement("div");
   titulo.className = "cartao-titulo";
   titulo.textContent = cartao.titulo;
@@ -827,6 +1277,187 @@ function criarBotaoNovaLista() {
   return btn;
 }
 
+/* ------------------------- Visualização em lista ------------------------- */
+
+function renderizarLista() {
+  listaEl.innerHTML = "";
+  for (const coluna of quadro.colunas) {
+    const visiveis = coluna.cartoes.filter(cartaoCorresponde);
+    if (buscaTermo && visiveis.length === 0) continue;
+    const grupo = document.createElement("section");
+    grupo.className = "lista-grupo";
+    const h = document.createElement("h3");
+    h.textContent = coluna.nome + " ";
+    const cont = document.createElement("span");
+    cont.className = "contador";
+    cont.textContent = visiveis.length;
+    h.appendChild(cont);
+    grupo.appendChild(h);
+    if (visiveis.length === 0) {
+      const vazio = document.createElement("div");
+      vazio.className = "lista-vazia";
+      vazio.textContent = "Nenhuma tarefa nesta lista.";
+      grupo.appendChild(vazio);
+    }
+    for (const cartao of visiveis) {
+      const linha = document.createElement("button");
+      linha.type = "button";
+      linha.className = "lista-linha";
+      const et = document.createElement("span");
+      et.className = "etiqueta " + cartao.prioridade;
+      et.textContent = PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade;
+      linha.appendChild(et);
+      const titulo = document.createElement("span");
+      titulo.className = "titulo";
+      titulo.textContent = cartao.titulo;
+      linha.appendChild(titulo);
+      if (cartao.dataLimite) {
+        const p = document.createElement("span");
+        p.className = "prazo" + (estaAtrasado(cartao.dataLimite) ? " atrasado" : "");
+        p.textContent = "◷ " + formatarData(cartao.dataLimite);
+        linha.appendChild(p);
+      }
+      linha.addEventListener("click", () => abrirModalCartao(cartao.id));
+      grupo.appendChild(linha);
+    }
+    listaEl.appendChild(grupo);
+  }
+}
+
+function atualizarAlternador() {
+  $("#btn-visao-kanban").classList.toggle("ativo", modoVisao === "kanban");
+  $("#btn-visao-lista").classList.toggle("ativo", modoVisao === "lista");
+}
+
+function alternarVisao(modo) {
+  modoVisao = modo === "lista" ? "lista" : "kanban";
+  try { localStorage.setItem("fluxo-visao", modoVisao); } catch (e) { /* sem storage */ }
+  atualizarAlternador();
+  renderizarQuadro();
+}
+
+function alternarTelaCheia() {
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  } else {
+    document.documentElement.requestFullscreen().catch(() => toast("Tela cheia não disponível aqui.", true));
+  }
+}
+
+/* ------------------------- Notificações ------------------------- */
+
+function chavesNotificacoesLidas() {
+  try {
+    const lista = JSON.parse(localStorage.getItem("fluxo-notif-lidas") || "[]");
+    return new Set(Array.isArray(lista) ? lista : []);
+  } catch (e) { return new Set(); }
+}
+
+function salvarNotificacoesLidas(chaves) {
+  try { localStorage.setItem("fluxo-notif-lidas", JSON.stringify([...chaves])); } catch (e) { /* sem storage */ }
+}
+
+async function calcularNotificacoes() {
+  const itens = [];
+  for (const q of quadros) {
+    let completo;
+    try {
+      completo = q.id === (quadro && quadro.id) && quadro ? quadro : await api("/api/quadros/" + q.id);
+    } catch (e) { continue; }
+    for (const coluna of completo.colunas) {
+      for (const cartao of coluna.cartoes) {
+        if (!cartao.dataLimite) continue;
+        if (estaAtrasado(cartao.dataLimite)) {
+          itens.push({
+            chave: q.id + ":" + cartao.id + ":atrasado",
+            tipo: "atrasado",
+            quadroId: q.id, quadroNome: q.nome,
+            cartaoId: cartao.id, titulo: cartao.titulo,
+            dataLimite: cartao.dataLimite,
+          });
+        } else if (venceHoje(cartao.dataLimite)) {
+          itens.push({
+            chave: q.id + ":" + cartao.id + ":hoje",
+            tipo: "hoje",
+            quadroId: q.id, quadroNome: q.nome,
+            cartaoId: cartao.id, titulo: cartao.titulo,
+            dataLimite: cartao.dataLimite,
+          });
+        }
+      }
+    }
+  }
+  itens.sort((a, b) => {
+    if (a.tipo !== b.tipo) return a.tipo === "atrasado" ? -1 : 1;
+    return a.dataLimite < b.dataLimite ? -1 : 1;
+  });
+  return itens;
+}
+
+async function atualizarSino() {
+  const bolinha = $("#bolinha-notif");
+  if (quadros.length === 0) { bolinha.hidden = true; return; }
+  const itens = await calcularNotificacoes();
+  const lidas = chavesNotificacoesLidas();
+  const naoLidas = itens.filter((i) => !lidas.has(i.chave));
+  bolinha.textContent = naoLidas.length > 9 ? "9+" : String(naoLidas.length);
+  bolinha.hidden = naoLidas.length === 0;
+}
+
+async function abrirPainelNotificacoes(ev) {
+  ev.stopPropagation();
+  fecharMenu();
+  // currentTarget só existe durante o despacho síncrono do evento:
+  // depois do primeiro await ele vira null — guardar antes.
+  const botao = ev.currentTarget;
+  const itens = await calcularNotificacoes();
+  const lidas = chavesNotificacoesLidas();
+  for (const item of itens) lidas.add(item.chave);
+  salvarNotificacoesLidas(lidas);
+  $("#bolinha-notif").hidden = true;
+
+  const menu = document.createElement("div");
+  menu.className = "menu";
+  menu.style.minWidth = "300px";
+  menu.style.maxWidth = "calc(100vw - 32px)";
+  menu.style.maxHeight = "60vh";
+  menu.style.overflowY = "auto";
+  const rotulo = document.createElement("div");
+  rotulo.className = "rotulo";
+  rotulo.textContent = "Notificações";
+  menu.appendChild(rotulo);
+  if (itens.length === 0) {
+    const vazio = document.createElement("div");
+    vazio.className = "notif-vazia";
+    vazio.textContent = "Nenhuma notificação. Nenhum cartão atrasado nem vencendo hoje.";
+    menu.appendChild(vazio);
+  }
+  for (const item of itens) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "notif";
+    const tag = document.createElement("span");
+    tag.className = item.tipo === "atrasado" ? "tag-atrasado" : "tag-hoje";
+    tag.textContent = item.tipo === "atrasado" ? "Atrasado" : "Vence hoje";
+    b.appendChild(tag);
+    b.appendChild(document.createTextNode(": " + item.titulo));
+    const sub = document.createElement("small");
+    sub.textContent = item.quadroNome + " · " + formatarData(item.dataLimite);
+    b.appendChild(sub);
+    b.addEventListener("click", async () => {
+      fecharMenu();
+      await abrirQuadro(item.quadroId);
+      await abrirModalCartao(item.cartaoId);
+    });
+    menu.appendChild(b);
+  }
+  document.body.appendChild(menu);
+  const r = botao.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(r.right - 300, window.innerWidth - 316)) + "px";
+  menu.style.top = (r.bottom + 6) + "px";
+  menuAberto = menu;
+}
+
 /* ------------------------- Compositores ------------------------- */
 
 function abrirCompositorCartao(coluna, rodape, botao) {
@@ -855,7 +1486,9 @@ function abrirCompositorCartao(coluna, rodape, botao) {
     btnAdd.disabled = true;
     try {
       await api("/api/colunas/" + coluna.id + "/cartoes", "POST", { titulo });
+      toast("Cartão criado com sucesso!");
       await abrirQuadro(quadro.id);
+      atualizarSino();
     } catch (e) { erroApi(e); btnAdd.disabled = false; }
   };
   btnAdd.addEventListener("click", enviar);
@@ -897,6 +1530,7 @@ function abrirCompositorLista(botao) {
     btnAdd.disabled = true;
     try {
       await api("/api/quadros/" + quadro.id + "/colunas", "POST", { nome });
+      toast("Lista criada.");
       await abrirQuadro(quadro.id);
     } catch (e) { erroApi(e); btnAdd.disabled = false; }
   };
@@ -913,7 +1547,7 @@ function abrirCompositorLista(botao) {
   input.focus();
 }
 
-/* ------------------------- Menu da coluna ------------------------- */
+/* ------------------------- Menus ------------------------- */
 
 let menuAberto = null;
 function fecharMenu() { if (menuAberto) { menuAberto.remove(); menuAberto = null; } }
@@ -977,8 +1611,59 @@ function abrirMenuColuna(ev, coluna) {
   menuAberto = menu;
 }
 
+function abrirMenuMais(ev) {
+  ev.stopPropagation();
+  fecharMenu();
+  if (!quadro) return;
+  const menu = document.createElement("div");
+  menu.className = "menu";
+
+  const renomear = document.createElement("button");
+  renomear.type = "button";
+  renomear.textContent = "Renomear quadro";
+  renomear.addEventListener("click", () => { fecharMenu(); renomearQuadroInline(); });
+  menu.appendChild(renomear);
+
+  const arquivar = document.createElement("button");
+  arquivar.type = "button";
+  arquivar.textContent = "Arquivar quadro";
+  arquivar.addEventListener("click", async () => { fecharMenu(); await arquivarQuadroAtual(); });
+  menu.appendChild(arquivar);
+
+  const duplicar = document.createElement("button");
+  duplicar.type = "button";
+  duplicar.textContent = "Duplicar quadro";
+  duplicar.addEventListener("click", async () => { fecharMenu(); await duplicarQuadroAtual(); });
+  menu.appendChild(duplicar);
+
+  const excluir = document.createElement("button");
+  excluir.type = "button";
+  excluir.id = "btn-excluir-quadro";
+  excluir.className = "perigo";
+  excluir.textContent = "Excluir quadro";
+  excluir.addEventListener("click", async () => {
+    fecharMenu();
+    if (!confirm('Excluir o quadro "' + quadro.nome + '" com todas as listas e cartões?')) return;
+    try {
+      await api("/api/quadros/" + quadro.id, "DELETE");
+      toast("Quadro excluído.");
+      localStorage.removeItem("fluxo-quadro-atual");
+      await carregarQuadros();
+    } catch (e) { erroApi(e); }
+  });
+  menu.appendChild(excluir);
+
+  document.body.appendChild(menu);
+  const r = ev.currentTarget.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(r.right - 200, window.innerWidth - 216)) + "px";
+  menu.style.top = (r.bottom + 6) + "px";
+  menuAberto = menu;
+}
+
 document.addEventListener("click", (ev) => {
   if (menuAberto && !menuAberto.contains(ev.target)) fecharMenu();
+  const res = $("#resultados-busca");
+  if (res && !res.hidden && !ev.target.closest(".busca")) res.hidden = true;
 });
 
 async function moverColuna(coluna, novaPosicao) {
@@ -1021,13 +1706,15 @@ function renomearColunaInline(coluna, tituloEl) {
 }
 
 function renomearQuadroInline() {
-  const nomeEl = $("#nome-quadro");
+  if (!quadro) return;
+  const area = $("#area-nome-quadro");
   const input = document.createElement("input");
   input.type = "text";
   input.maxLength = 100;
   input.value = quadro.nome;
-  nomeEl.textContent = "";
-  nomeEl.appendChild(input);
+  input.setAttribute("aria-label", "Novo nome do quadro");
+  area.innerHTML = "";
+  area.appendChild(input);
   input.focus();
   input.select();
   let salvo = false;
@@ -1053,7 +1740,7 @@ function renomearQuadroInline() {
 }
 
 async function mudarCorQuadro(cor) {
-  if (!quadro || quadro.cor.toLowerCase() === cor) return;
+  if (!quadro || quadro.cor.toLowerCase() === cor.toLowerCase()) return;
   try {
     await api("/api/quadros/" + quadro.id, "PUT", { cor });
     await abrirQuadro(quadro.id);
@@ -1158,6 +1845,7 @@ async function salvarModalCartao() {
     fecharModalCartao();
     toast("Cartão salvo.");
     await abrirQuadro(quadro.id);
+    atualizarSino();
   } catch (e) { erroApi(e); }
 }
 
@@ -1169,6 +1857,7 @@ async function excluirModalCartao() {
     fecharModalCartao();
     toast("Cartão excluído.");
     await abrirQuadro(quadro.id);
+    atualizarSino();
   } catch (e) { erroApi(e); }
 }
 
@@ -1215,6 +1904,60 @@ async function criarQuadro() {
   } catch (e) { erroApi(e); }
 }
 
+/* ------------------------- Compartilhar ------------------------- */
+
+function abrirModalCompartilhar() {
+  if (!quadro) return;
+  $("#link-compartilhar").value = location.origin + location.pathname + "?quadro=" + quadro.id;
+  $("#modal-compartilhar").classList.add("aberto");
+  $("#link-compartilhar").focus();
+  $("#link-compartilhar").select();
+}
+
+function fecharModalCompartilhar() {
+  $("#modal-compartilhar").classList.remove("aberto");
+}
+
+async function copiarLink() {
+  const link = $("#link-compartilhar").value;
+  try {
+    await navigator.clipboard.writeText(link);
+    toast("Link copiado.");
+  } catch (e) {
+    const input = $("#link-compartilhar");
+    input.focus();
+    input.select();
+    try {
+      document.execCommand("copy");
+      toast("Link copiado.");
+    } catch (e2) {
+      toast("Não foi possível copiar. Selecione o link manualmente.", true);
+    }
+  }
+}
+
+/* ------------------------- Configurações ------------------------- */
+
+async function abrirModalConfig() {
+  try {
+    const ativos = await api("/api/quadros");
+    const arquivados = await api("/api/quadros/arquivados");
+    const totalCartoes = ativos.reduce((n, q) => n + (q.totalCartoes || 0), 0)
+      + arquivados.reduce((n, q) => n + (q.totalCartoes || 0), 0);
+    $("#config-stats").textContent =
+      ativos.length + (ativos.length === 1 ? " quadro ativo" : " quadros ativos") +
+      " · " + arquivados.length + (arquivados.length === 1 ? " arquivado" : " arquivados") +
+      " · " + totalCartoes + (totalCartoes === 1 ? " cartão" : " cartões");
+  } catch (e) {
+    $("#config-stats").textContent = "Não foi possível carregar.";
+  }
+  $("#modal-config").classList.add("aberto");
+}
+
+function fecharModalConfig() {
+  $("#modal-config").classList.remove("aberto");
+}
+
 /* ------------------------- Eventos globais ------------------------- */
 
 seletorEl.addEventListener("change", () => abrirQuadro(Number(seletorEl.value)));
@@ -1229,26 +1972,79 @@ document.querySelectorAll("#modelo-opcoes .modelo-opcao").forEach((el) => {
     document.querySelectorAll("#modelo-opcoes .modelo-opcao").forEach((o) => o.classList.toggle("selecionado", o === el));
   });
 });
-$("#nome-quadro").addEventListener("click", renomearQuadroInline);
-$("#btn-excluir-quadro").addEventListener("click", async () => {
-  if (!quadro) return;
-  if (!confirm('Excluir o quadro "' + quadro.nome + '" com todas as listas e cartões?')) return;
+$("#btn-compartilhar").addEventListener("click", abrirModalCompartilhar);
+$("#btn-copiar-link").addEventListener("click", copiarLink);
+$("#btn-fechar-compartilhar").addEventListener("click", fecharModalCompartilhar);
+$("#btn-mais").addEventListener("click", abrirMenuMais);
+$("#btn-cor-personalizada").addEventListener("click", () => $("#input-cor").click());
+$("#input-cor").addEventListener("change", async (ev) => {
+  const cor = ev.target.value.toLowerCase();
   try {
-    await api("/api/quadros/" + quadro.id, "DELETE");
-    toast("Quadro excluído.");
-    localStorage.removeItem("fluxo-quadro-atual");
-    await carregarQuadros();
-  } catch (e) { erroApi(e); }
+    const lista = JSON.parse(localStorage.getItem("fluxo-cores-personalizadas") || "[]");
+    if (Array.isArray(lista) && !lista.includes(cor)) {
+      lista.push(cor);
+      localStorage.setItem("fluxo-cores-personalizadas", JSON.stringify(lista.slice(-6)));
+    }
+  } catch (e) { /* sem storage */ }
+  await mudarCorQuadro(cor);
 });
 $("#btn-fechar-cartao").addEventListener("click", fecharModalCartao);
 $("#btn-salvar-cartao").addEventListener("click", salvarModalCartao);
 $("#btn-excluir-cartao").addEventListener("click", excluirModalCartao);
 $("#modal-cartao").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalCartao(); });
 $("#modal-novo-quadro").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalNovoQuadro(); });
-document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape") { fecharModalCartao(); fecharModalNovoQuadro(); fecharMenu(); }
+$("#modal-compartilhar").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalCompartilhar(); });
+$("#modal-config").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalConfig(); });
+
+$("#nav-quadros").addEventListener("click", async () => {
+  fecharSidebar();
+  mostrarVisaoQuadros();
+  if (quadro) renderizarQuadro(); else mostrarVazio();
+});
+$("#nav-arquivados").addEventListener("click", mostrarArquivados);
+$("#nav-config").addEventListener("click", () => { fecharSidebar(); abrirModalConfig(); });
+$("#btn-fechar-config").addEventListener("click", fecharModalConfig);
+$("#btn-esquecer-quadro").addEventListener("click", () => {
+  localStorage.removeItem("fluxo-quadro-atual");
+  toast("Quadro atual esquecido.");
+});
+$("#btn-tema-claro").addEventListener("click", () => aplicarTema("claro"));
+$("#btn-tema-escuro").addEventListener("click", () => aplicarTema("escuro"));
+$("#btn-tema-claro-modal").addEventListener("click", () => aplicarTema("claro"));
+$("#btn-tema-escuro-modal").addEventListener("click", () => aplicarTema("escuro"));
+
+$("#btn-menu-lateral").addEventListener("click", abrirSidebar);
+$("#fundo-sidebar").addEventListener("click", fecharSidebar);
+
+buscaEl.addEventListener("input", aplicarBusca);
+$("#btn-limpar-busca").addEventListener("click", () => { limparBusca(); buscaEl.focus(); });
+$("#btn-limpar-busca-vazia").addEventListener("click", () => { limparBusca(); buscaEl.focus(); });
+buscaEl.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") { limparBusca(); buscaEl.blur(); }
 });
 
+$("#btn-notificacoes").addEventListener("click", abrirPainelNotificacoes);
+$("#btn-criacao-rapida").addEventListener("click", () => {
+  if (!quadro) { toast("Crie um quadro primeiro.", true); return; }
+  if (modoVisao === "lista") alternarVisao("kanban");
+  const btn = document.querySelector(".coluna .btn-adicionar-cartao");
+  if (btn) btn.click();
+  else toast("Crie uma lista primeiro.", true);
+});
+
+$("#btn-visao-kanban").addEventListener("click", () => alternarVisao("kanban"));
+$("#btn-visao-lista").addEventListener("click", () => alternarVisao("lista"));
+$("#btn-tela-cheia").addEventListener("click", alternarTelaCheia);
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") {
+    fecharModalCartao(); fecharModalNovoQuadro(); fecharModalCompartilhar(); fecharModalConfig();
+    fecharMenu(); fecharSidebar();
+  }
+});
+
+aplicarTema(localStorage.getItem("fluxo-tema") === "claro" ? "claro" : "escuro");
+atualizarAlternador();
 carregarQuadros();
 </script>
 </body>

@@ -30,6 +30,7 @@ data class QuadroCompleto(
     val id: Long,
     val nome: String,
     val cor: String,
+    val arquivado: Boolean = false,
     val createdAt: Long,
     val colunas: List<ColunaResposta> = emptyList()
 )
@@ -39,6 +40,7 @@ data class QuadroResumo(
     val id: Long,
     val nome: String,
     val cor: String,
+    val arquivado: Boolean = false,
     val createdAt: Long,
     val totalCartoes: Int
 )
@@ -59,7 +61,12 @@ data class CriarQuadroRequest(
 )
 
 @Serializable
-data class RenomearQuadroRequest(val nome: String? = null, val cor: String? = null)
+data class RenomearQuadroRequest(
+    val nome: String? = null,
+    val cor: String? = null,
+    /** Arquivar (true) ou restaurar (false) o quadro. */
+    val arquivado: Boolean? = null
+)
 
 @Serializable
 data class CriarColunaRequest(val nome: String)

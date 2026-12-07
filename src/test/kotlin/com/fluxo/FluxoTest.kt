@@ -4,6 +4,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.io.File
+import java.sql.DriverManager
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -28,13 +30,63 @@ class FluxoTest {
     // ------------------------- Banco / migração -------------------------
 
     @Test
-    fun `migracao cria tabelas e marca user_version 1`() {
+    fun `migracao cria tabelas e marca user_version 2`() {
         assertTrue(banco.ping())
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("PRAGMA user_version").use { rs ->
                 assertTrue(rs.next())
-                assertEquals(1, rs.getInt(1))
+                assertEquals(2, rs.getInt(1))
             }
+        }
+    }
+
+    @Test
+    fun `migracao v1 para v2 adiciona arquivado sem perder dados`() {
+        val arquivo = File.createTempFile("fluxo-v1-", ".db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        "CREATE TABLE quadros (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "nome TEXT NOT NULL, cor TEXT NOT NULL DEFAULT '#0079bf', " +
+                            "created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE colunas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "quadro_id INTEGER NOT NULL REFERENCES quadros(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE cartoes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "coluna_id INTEGER NOT NULL REFERENCES colunas(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', " +
+                            "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO quadros (nome, cor, created_at) VALUES ('Antigo', '#0079bf', 1)"
+                    )
+                    stmt.executeUpdate("PRAGMA user_version = 1")
+                }
+            }
+            val bancoV2 = Banco(arquivo.absolutePath)
+            try {
+                val repoV2 = Repositorio(bancoV2)
+                bancoV2.conexao.createStatement().use { stmt ->
+                    stmt.executeQuery("PRAGMA user_version").use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(2, rs.getInt(1))
+                    }
+                }
+                val lista = repoV2.listarQuadros()
+                assertEquals(1, lista.size)
+                assertEquals("Antigo", lista[0].nome)
+                assertFalse(lista[0].arquivado)
+            } finally {
+                bancoV2.fechar()
+            }
+        } finally {
+            arquivo.delete()
         }
     }
 
@@ -102,6 +154,69 @@ class FluxoTest {
     @Test
     fun `buscar quadro inexistente retorna null`() {
         assertNull(repo.buscarQuadro(4242))
+    }
+
+    // ------------------------- Arquivamento -------------------------
+
+    @Test
+    fun `arquivar quadro some da lista e aparece em arquivados`() {
+        val q1 = repo.criarQuadro("Ativo", "branco", "#0079bf")
+        val q2 = repo.criarQuadro("Guardar", "branco", "#0079bf")
+        assertTrue(repo.renomearQuadro(q2.id, null, null, true))
+        assertEquals(listOf(q1.id), repo.listarQuadros().map { it.id })
+        val arquivados = repo.listarArquivados()
+        assertEquals(listOf(q2.id), arquivados.map { it.id })
+        assertTrue(arquivados[0].arquivado)
+        assertTrue(repo.buscarQuadro(q2.id)!!.arquivado)
+    }
+
+    @Test
+    fun `restaurar quadro volta para a lista ativa`() {
+        val quadro = repo.criarQuadro("Guardar", "branco", "#0079bf")
+        repo.renomearQuadro(quadro.id, null, null, true)
+        assertTrue(repo.listarQuadros().isEmpty())
+        assertTrue(repo.renomearQuadro(quadro.id, null, null, false))
+        assertEquals(listOf(quadro.id), repo.listarQuadros().map { it.id })
+        assertTrue(repo.listarArquivados().isEmpty())
+        assertFalse(repo.buscarQuadro(quadro.id)!!.arquivado)
+    }
+
+    @Test
+    fun `excluir quadro arquivado remove definitivamente`() {
+        val quadro = repo.criarQuadro("Guardar", "branco", "#0079bf")
+        repo.criarCartao(quadro.colunas[0].id, "T1", "", "media", null)
+        repo.renomearQuadro(quadro.id, null, null, true)
+        assertTrue(repo.excluirQuadro(quadro.id))
+        assertTrue(repo.listarArquivados().isEmpty())
+        assertNull(repo.buscarQuadro(quadro.id))
+        assertFalse(repo.renomearQuadro(9999, null, null, true))
+    }
+
+    // ------------------------- Duplicação -------------------------
+
+    @Test
+    fun `duplicar quadro copia colunas e cartoes`() {
+        val origem = repo.criarQuadro("Original", "branco", "#519839")
+        repo.criarCartao(origem.colunas[0].id, "A", "desc A", "alta", "2026-12-20")
+        repo.criarCartao(origem.colunas[0].id, "B", "", "baixa", null)
+        repo.criarCartao(origem.colunas[1].id, "C", "", "media", null)
+        repo.criarColuna(origem.id, "Extra")
+        val copia = repo.duplicarQuadro(origem.id)!!
+        assertEquals("Original (cópia)", copia.nome)
+        assertEquals("#519839", copia.cor)
+        assertEquals(
+            listOf("A fazer", "Em andamento", "Concluído", "Extra"),
+            copia.colunas.map { it.nome }
+        )
+        assertEquals(listOf("A", "B"), copia.colunas[0].cartoes.map { it.titulo })
+        assertEquals("desc A", copia.colunas[0].cartoes[0].descricao)
+        assertEquals("alta", copia.colunas[0].cartoes[0].prioridade)
+        assertEquals("2026-12-20", copia.colunas[0].cartoes[0].dataLimite)
+        assertEquals(listOf("C"), copia.colunas[1].cartoes.map { it.titulo })
+        // A origem não mudou e os ids são novos.
+        assertEquals(2, repo.listarQuadros().size)
+        assertTrue(copia.colunas.flatMap { it.cartoes }.all { it.id !in origem.colunas.flatMap { c -> c.cartoes }.map { c -> c.id } })
+        assertNull(repo.duplicarQuadro(9999))
     }
 
     // ------------------------- Colunas -------------------------

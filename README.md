@@ -30,7 +30,10 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
 
 ## Funcionalidades
 
-- **Quadros:** criar, renomear, excluir, trocar a cor de fundo, listar.
+- **Quadros:** criar, renomear, duplicar, arquivar/restaurar, excluir,
+  trocar a cor de fundo (cores prontas ou personalizada com o seletor
+  de cor), listar. Quadros arquivados ficam fora do seletor e podem
+  ser restaurados ou excluídos definitivamente na visão Arquivados.
 - **Colunas:** criar, renomear, excluir, reordenar (menu da coluna).
 - **Cartões:** criar, editar (título, descrição, prioridade, data
   limite), mover entre colunas e reordenar por arrastar e soltar, excluir.
@@ -38,12 +41,26 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   - **Quadro em branco** — A fazer / Em andamento / Concluído.
   - **Consultório Médico** — Agendado / Triagem / Em consulta /
     Concluído / Cancelado.
-- **Interface estilo Trello:** barra superior com o nome do quadro,
-  fundo do quadro em cor (azul como padrão), colunas lado a lado com
-  rolagem horizontal, cartões brancos arredondados, "+ Adicionar um
-  cartão" no rodapé de cada coluna, "+ Adicionar outra lista", contador
-  de cartões por coluna, modal de detalhe do cartão ao clicar e
-  etiquetas de prioridade com cores (alta, média, baixa).
+- **Layout (redesign):** sidebar com Quadros, Arquivados e
+  Configurações (tema claro/escuro persistido e perfil do usuário),
+  navbar com busca global, sino de notificações e criação rápida,
+  barra do quadro com seletor, cores, Compartilhar (copiar link com
+  `?quadro=id`) e menu Mais (renomear, arquivar, duplicar, excluir).
+- **Busca global:** filtra em tempo real por título, descrição,
+  prioridade e prazo do cartão, e sugere quadros pelo nome (clicar
+  abre o quadro). Não altera nem exclui dados — limpar a busca
+  restaura tudo.
+- **Notificações:** o sino lista cartões atrasados e vencendo hoje
+  (de todos os quadros), com a contagem de não lidas; abrir o painel
+  marca como lido. Clicar numa notificação abre o quadro e o cartão.
+- **Visualizações:** Kanban ou lista (mesmos dados; na lista, título,
+  prioridade e prazo), alternância no canto inferior direito, junto
+  com o botão de tela cheia.
+- **Interface:** fundo marmorizado laranja, painéis em vidro escuro
+  (tema escuro, padrão) ou vidro claro (tema claro), colunas com
+  contador de cartões, cartões claros com etiquetas de prioridade
+  (alta, média, baixa), estados vazios, toasts de confirmação/erro
+  com fechamento manual, responsiva (sidebar recolhível no celular).
 
 ## Como rodar localmente
 
@@ -135,10 +152,12 @@ Erros devolvem `{"erro": "..."}` com 400 (entrada inválida) ou 404
 | Método | Rota | Descrição |
 | --- | --- | --- |
 | `GET` | `/health` | `{"status":"ok"}` (com ping no banco) |
-| `GET` | `/api/quadros` | Lista quadros com total de cartões |
+| `GET` | `/api/quadros` | Lista quadros ativos com total de cartões |
+| `GET` | `/api/quadros/arquivados` | Lista quadros arquivados |
 | `POST` | `/api/quadros` | Cria quadro: `{nome, modelo: "branco" \| "consultorio", cor?}` |
 | `GET` | `/api/quadros/{id}` | Quadro completo (colunas + cartões) |
-| `PUT` | `/api/quadros/{id}` | Renomeia / troca a cor: `{nome?, cor?}` |
+| `PUT` | `/api/quadros/{id}` | Renomeia / troca a cor / arquiva: `{nome?, cor?, arquivado?}` |
+| `POST` | `/api/quadros/{id}/duplicar` | Cópia com colunas e cartões (`"<nome> (cópia)"`) |
 | `DELETE` | `/api/quadros/{id}` | Exclui o quadro (cascata) |
 | `POST` | `/api/quadros/{id}/colunas` | Cria coluna: `{nome}` |
 | `PUT` | `/api/colunas/{id}` | Renomeia / reordena: `{nome?, posicao?}` |
@@ -168,8 +187,8 @@ fluxo/
 ├── src/main/resources/static/
 │   └── index.html              # frontend (arquivo único, sem build)
 └── src/test/kotlin/com/fluxo/
-    ├── FluxoTest.kt            # 20 testes (JUnit 5, SQLite)
-    └── FluxoPostgresTest.kt    # 13 testes (JUnit 5, dialeto Postgres via H2)
+    ├── FluxoTest.kt            # 26 testes (JUnit 5, SQLite)
+    └── FluxoPostgresTest.kt    # 17 testes (JUnit 5, dialeto Postgres via H2)
 ```
 
 ## Testes
@@ -183,11 +202,13 @@ gradle test
 > CI antes de considerar um deploy validado — nesta VM a verificação
 > usa `kotlinc` + JUnit Console (ver `~/workspace/fluxo-scripts/`).
 
-Verificação local feita aqui: **33/33 testes** (20 no caminho
-SQLite + 13 no caminho Postgres, via H2 em modo PostgreSQL) e
-**e2e 26/26** no SQLite (servidor no ar, API exercitada e
-persistência após reiniciar) + **e2e 9/9** no caminho Postgres
-(servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL).
+Verificação local feita aqui: **43/43 testes** (26 no caminho
+SQLite + 17 no caminho Postgres, via H2 em modo PostgreSQL),
+**e2e 40/40** no SQLite (servidor no ar, API exercitada, arquivamento
+e duplicação, persistência após reiniciar) + **e2e 16/16** no caminho
+Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo
+PostgreSQL) + **teste de frontend 24/24** em jsdom (busca, lista,
+tema, notificações, compartilhar, arquivar/restaurar/duplicar pela UI).
 
 > Não verificado localmente: conexão real com o Neon (sem conta) e
 > o deploy real na Vercel (sem Docker nesta VM e sem conta). O
@@ -198,8 +219,11 @@ persistência após reiniciar) + **e2e 9/9** no caminho Postgres
 ## Próximos passos (v2)
 
 - Login multiusuário (email + senha, como no Vendi) e quadros por usuário.
-- Membros e atribuição de cartões.
-- Comentários e anexos nos cartões.
-- Filtros e busca.
+- Membros e atribuição de cartões (o Compartilhar hoje só copia o
+  link — não há convites nem permissões, porque o app é de uso
+  individual sem login).
+- Gerenciamento de tarefas no cartão: subtarefas, comentários e
+  anexos (trabalho parcial guardado no stash
+  `tarefas-parcial-2026-12-06` da branch `muse-fluxo-tarefas-2026-12-06`).
 - Arquivar cartões em vez de excluir.
-- Notificações de prazo.
+- Lembretes com data/hora (hoje o sino só cobre prazo vencido/hoje).

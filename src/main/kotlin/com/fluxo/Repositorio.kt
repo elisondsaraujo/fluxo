@@ -64,17 +64,24 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun listarQuadros(): List<QuadroResumo> = synchronized(banco.trava) {
+    fun listarQuadros(): List<QuadroResumo> = listarQuadrosPorArquivado(false)
+
+    /** Quadros arquivados (não aparecem no seletor nem na lista ativa). */
+    fun listarArquivados(): List<QuadroResumo> = listarQuadrosPorArquivado(true)
+
+    private fun listarQuadrosPorArquivado(arquivado: Boolean): List<QuadroResumo> = synchronized(banco.trava) {
         conn.prepareStatement(
             """
-            SELECT q.id, q.nome, q.cor, q.created_at,
+            SELECT q.id, q.nome, q.cor, q.arquivado, q.created_at,
                    (SELECT COUNT(*) FROM cartoes c
                      JOIN colunas col ON col.id = c.coluna_id
                     WHERE col.quadro_id = q.id) AS total
               FROM quadros q
+             WHERE q.arquivado = ?
              ORDER BY q.created_at ASC, q.id ASC
             """.trimIndent()
         ).use { stmt ->
+            stmt.setInt(1, if (arquivado) 1 else 0)
             stmt.executeQuery().use { rs ->
                 val lista = mutableListOf<QuadroResumo>()
                 while (rs.next()) {
@@ -82,6 +89,7 @@ class Repositorio(private val banco: Banco) {
                         id = rs.getLong("id"),
                         nome = rs.getString("nome"),
                         cor = rs.getString("cor"),
+                        arquivado = rs.getInt("arquivado") != 0,
                         createdAt = rs.getLong("created_at"),
                         totalCartoes = rs.getInt("total")
                     )
@@ -92,7 +100,7 @@ class Repositorio(private val banco: Banco) {
     }
 
     fun buscarQuadro(id: Long): QuadroCompleto? = synchronized(banco.trava) {
-        conn.prepareStatement("SELECT id, nome, cor, created_at FROM quadros WHERE id = ?").use { stmt ->
+        conn.prepareStatement("SELECT id, nome, cor, arquivado, created_at FROM quadros WHERE id = ?").use { stmt ->
             stmt.setLong(1, id)
             stmt.executeQuery().use { rs ->
                 if (!rs.next()) return null
@@ -100,6 +108,7 @@ class Repositorio(private val banco: Banco) {
                     id = rs.getLong("id"),
                     nome = rs.getString("nome"),
                     cor = rs.getString("cor"),
+                    arquivado = rs.getInt("arquivado") != 0,
                     createdAt = rs.getLong("created_at"),
                     colunas = listarColunasComCartoes(id)
                 )
@@ -107,8 +116,8 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
-    fun renomearQuadro(id: Long, nome: String?, cor: String?): Boolean = tx {
-        if (nome == null && cor == null) return@tx buscarQuadroExiste(id)
+    fun renomearQuadro(id: Long, nome: String?, cor: String?, arquivado: Boolean? = null): Boolean = tx {
+        if (nome == null && cor == null && arquivado == null) return@tx buscarQuadroExiste(id)
         val partes = mutableListOf<String>()
         val valores = mutableListOf<Any>()
         if (nome != null) {
@@ -119,11 +128,42 @@ class Repositorio(private val banco: Banco) {
             partes += "cor = ?"
             valores += cor
         }
+        if (arquivado != null) {
+            partes += "arquivado = ?"
+            valores += if (arquivado) 1 else 0
+        }
         conn.prepareStatement("UPDATE quadros SET ${partes.joinToString(", ")} WHERE id = ?").use { stmt ->
-            valores.forEachIndexed { i, v -> stmt.setString(i + 1, v as String) }
+            valores.forEachIndexed { i, v ->
+                when (v) {
+                    is String -> stmt.setString(i + 1, v)
+                    is Int -> stmt.setInt(i + 1, v)
+                    else -> stmt.setString(i + 1, v.toString())
+                }
+            }
             stmt.setLong(valores.size + 1, id)
             stmt.executeUpdate() > 0
         }
+    }
+
+    /**
+     * Cópia do quadro com o mesmo nome + " (cópia)", mesma cor,
+     * mesmas colunas (ordem e nomes) e mesmos cartões (título,
+     * descrição, prioridade, prazo e posição). Transação única:
+     * ou copia tudo ou não copia nada.
+     */
+    fun duplicarQuadro(id: Long): QuadroCompleto? = tx {
+        val origem = buscarQuadro(id) ?: return@tx null
+        val novoId = inserirQuadro("${origem.nome} (cópia)", origem.cor)
+        for (coluna in origem.colunas) {
+            val novaColunaId = inserirColuna(novoId, coluna.nome, coluna.posicao)
+            for (cartao in coluna.cartoes) {
+                inserirCartao(
+                    novaColunaId, cartao.titulo, cartao.descricao,
+                    cartao.prioridade, cartao.dataLimite, cartao.posicao
+                )
+            }
+        }
+        buscarQuadro(novoId)
     }
 
     fun excluirQuadro(id: Long): Boolean = tx {
