@@ -125,6 +125,13 @@ class FluxoPostgresTest {
             "jdbc:postgresql://host:5432/db?prepareThreshold=0",
             Banco.converterDatabaseUrl("postgres://host:5432/db")
         )
+        // A integração Neon da Vercel injeta a URL com o esquema
+        // postgresql:// (formato padrão do Neon) — rejeitar esse
+        // esquema derrubava o app no boot em produção.
+        assertEquals(
+            "jdbc:postgresql://usuario:senha@ep-exemplo.us-east-2.aws.neon.tech/neondb?sslmode=require&prepareThreshold=0",
+            Banco.converterDatabaseUrl("postgresql://usuario:senha@ep-exemplo.us-east-2.aws.neon.tech/neondb?sslmode=require")
+        )
     }
 
     @Test

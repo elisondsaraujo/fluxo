@@ -250,6 +250,8 @@ class Banco(val config: ConfigBanco) {
             val base = when {
                 bruto.startsWith("postgres://") ->
                     "jdbc:postgresql://" + bruto.removePrefix("postgres://")
+                bruto.startsWith("postgresql://") ->
+                    "jdbc:postgresql://" + bruto.removePrefix("postgresql://")
                 bruto.startsWith("jdbc:postgresql://") -> bruto
                 bruto.startsWith("jdbc:") -> return bruto
                 else -> throw IllegalArgumentException(
