@@ -308,7 +308,7 @@ class SegurancaTest {
         val token = repoAuth.criarSessao(id)
         val sessao = repoAuth.buscarSessao(token)!!
         assertTrue(sessao.expiraEm - sessao.createdAt == 7L * 24 * 60 * 60 * 1000)
-        assertTrue(sessao.expiraEm - antes in 7L * 24 * 60 * 60 * 1000 - 5_000..7L * 24 * 60 * 60 * 1000)
+        assertTrue(sessao.expiraEm - antes in 7L * 24 * 60 * 60 * 1000..7L * 24 * 60 * 60 * 1000 + 5_000)
     }
 
     // ------------------------- 9. Consumo atômico do código -------------------------
