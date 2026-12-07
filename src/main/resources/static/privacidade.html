@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Política de Privacidade — Fluxo</title>
+<script>
+  // Tema aplicado antes da primeira pintura (mesma regra do app).
+  try {
+    var t = localStorage.getItem("fluxo-tema");
+    document.documentElement.setAttribute("data-theme", t === "claro" ? "claro" : "escuro");
+  } catch (e) {
+    document.documentElement.setAttribute("data-theme", "escuro");
+  }
+</script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --color-primary: #f59e0b;
+    --color-accent: #d97706;
+    --color-surface-dark: rgba(45, 30, 22, 0.78);
+    --color-surface-glass: rgba(255, 255, 255, 0.16);
+    --color-text-primary: #ffffff;
+    --color-text-secondary: rgba(255, 255, 255, 0.72);
+    --borda-vidro: rgba(255, 255, 255, 0.14);
+    --sombra-painel: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --radius-lg: 20px;
+    --blur-glass: 20px;
+    --fundo-imagem: url("https://images.unsplash.com/photo-1611464763511-4a5909127714?ixid=M3w2OTEyOTF8MHwxfGFsbHx8fHx8fHx8fDE3ODU0MTMyMTd8&ixlib=rb-4.1.0&w=1600&h=1200&q=85&auto=format,compress&fm=webp");
+  }
+  html[data-theme="claro"] {
+    --color-text-primary: #3a2a1e;
+    --color-text-secondary: rgba(58, 42, 30, 0.72);
+    --color-surface-dark: rgba(255, 255, 255, 0.55);
+    --color-surface-glass: rgba(255, 255, 255, 0.55);
+    --borda-vidro: rgba(58, 42, 30, 0.18);
+    --sombra-painel: 0 12px 32px rgba(58, 42, 30, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--color-text-primary);
+    color-scheme: dark;
+    background-color: #e8703a;
+    background-image:
+      linear-gradient(rgba(35, 20, 12, 0.12), rgba(35, 20, 12, 0.08)),
+      var(--fundo-imagem),
+      linear-gradient(135deg, #f6a55c 0%, #f28c38 45%, #e8703a 75%, #d95d2b 100%);
+    background-size: cover, cover, cover;
+    background-position: center, center, center;
+    background-attachment: fixed, fixed, fixed;
+    background-repeat: no-repeat;
+    min-height: 100vh;
+    padding: 24px 16px 48px;
+  }
+  html[data-theme="claro"] body { color-scheme: light; }
+  a { color: var(--color-primary); }
+  a:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  .legal {
+    max-width: 760px;
+    margin: 0 auto;
+    background: var(--color-surface-dark);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--sombra-painel);
+    padding: 32px 28px;
+  }
+  .voltar { display: inline-block; margin-bottom: 20px; font-size: 14px; font-weight: 600; text-decoration: none; }
+  .voltar:hover { text-decoration: underline; }
+  h1 { font-size: 26px; line-height: 1.25; margin-bottom: 6px; }
+  .data { color: var(--color-text-secondary); font-size: 13px; margin-bottom: 24px; }
+  h2 { font-size: 18px; margin: 26px 0 8px; }
+  p, li { font-size: 15px; line-height: 1.65; }
+  p { margin-bottom: 10px; }
+  ul { padding-left: 20px; margin-bottom: 10px; }
+  li { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<main class="legal">
+  <a class="voltar" href="/">← Voltar ao Fluxo</a>
+  <h1>Política de Privacidade</h1>
+  <p class="data">Última atualização: 7 de dezembro de 2026.</p>
+
+  <h2>1. Quem é responsável pelo Fluxo</h2>
+  <p>O Fluxo é um aplicativo de quadros Kanban desenvolvido e mantido por Elison Araujo. Para qualquer assunto relacionado a esta política, o contato é <a href="mailto:elisonaraujo7777@gmail.com">elisonaraujo7777@gmail.com</a>.</p>
+
+  <h2>2. Quais dados coletamos</h2>
+  <p>Coletamos apenas os dados necessários para o funcionamento do aplicativo:</p>
+  <ul>
+    <li><strong>Dados da conta:</strong> nome (opcional), endereço de e-mail e senha. A senha é armazenada apenas como hash criptográfico — nunca em texto legível.</li>
+    <li><strong>Login com Google:</strong> quando você entra com o Google, recebemos o nome e o e-mail da sua conta Google, conforme autorizado por você na tela de consentimento.</li>
+    <li><strong>Conteúdo que você cria:</strong> quadros, colunas, cartões, subtarefas, comentários e anexos (arquivos enviados por você).</li>
+    <li><strong>Dados de segurança:</strong> registros de sessões ativas e de códigos de verificação, usados apenas para autenticar você e proteger a conta.</li>
+  </ul>
+  <p>Não coletamos dados de localização, contatos, fotos do dispositivo ou qualquer informação que não seja digitada por você no aplicativo.</p>
+
+  <h2>3. Para que usamos os dados</h2>
+  <p>Os dados são usados exclusivamente para:</p>
+  <ul>
+    <li>criar e manter a sua conta e permitir o login;</li>
+    <li>salvar e exibir os seus quadros, tarefas e prazos;</li>
+    <li>enviar códigos de verificação e de redefinição de senha por e-mail;</li>
+    <li>proteger o serviço contra acessos não autorizados e abusos.</li>
+  </ul>
+
+  <h2>4. Onde os dados ficam armazenados</h2>
+  <p>O aplicativo é hospedado na Vercel e os dados ficam em um banco de dados Postgres da Neon. O acesso ao banco é restrito ao servidor do aplicativo.</p>
+
+  <h2>5. Compartilhamento de dados</h2>
+  <p>Não vendemos, alugamos nem compartilhamos os seus dados com terceiros para fins de publicidade ou marketing. Os dados são processados apenas pelos serviços necessários ao funcionamento do aplicativo: Vercel (hospedagem), Neon (banco de dados), Resend (envio dos e-mails de verificação) e Google (login, quando você escolhe entrar com o Google). Cada um desses serviços trata os dados somente para prestar o seu próprio serviço, conforme as suas próprias políticas de privacidade.</p>
+
+  <h2>6. Cookies e armazenamento local</h2>
+  <p>O Fluxo usa:</p>
+  <ul>
+    <li><strong>token de sessão</strong> guardado no armazenamento local do navegador (localStorage), para manter você logado;</li>
+    <li><strong>preferência de tema</strong> (claro ou escuro) guardada no armazenamento local;</li>
+    <li><strong>cookie de estado anti-falsificação</strong> durante o login com Google, válido por poucos minutos e apagado ao fim do processo.</li>
+  </ul>
+  <p>Não usamos cookies de rastreamento nem de publicidade.</p>
+
+  <h2>7. Segurança</h2>
+  <p>As senhas passam por hash com PBKDF2 antes de serem guardadas, os tokens de sessão são armazenados apenas como hash, e todas as rotas do aplicativo exigem autenticação. Mesmo assim, nenhum serviço é 100% à prova de falhas: guarde a sua senha e não a compartilhe com ninguém.</p>
+
+  <h2>8. Seus direitos (LGPD)</h2>
+  <p>Conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018), você tem direito a confirmar a existência de tratamento dos seus dados, acessá-los, corrigi-los e pedir a sua eliminação. Você pode corrigir o nome da sua conta e apagar os seus quadros, cartões e anexos diretamente no aplicativo. Para pedir a exclusão completa da conta e de todos os dados associados a ela, envie um e-mail para <a href="mailto:elisonaraujo7777@gmail.com">elisonaraujo7777@gmail.com</a> a partir do e-mail da conta — a exclusão é feita manualmente e confirmada por e-mail.</p>
+
+  <h2>9. Por quanto tempo guardamos os dados</h2>
+  <p>Os dados da conta e o conteúdo criado por você são mantidos enquanto a conta existir. Ao pedir a exclusão da conta, os dados são apagados.</p>
+
+  <h2>10. Alterações desta política</h2>
+  <p>Se esta política mudar, a data de atualização no topo desta página será alterada. Mudanças relevantes serão comunicadas dentro do aplicativo.</p>
+
+  <h2>11. Contato</h2>
+  <p>Dúvidas sobre privacidade ou sobre os seus dados: <a href="mailto:elisonaraujo7777@gmail.com">elisonaraujo7777@gmail.com</a>.</p>
+</main>
+</body>
+</html>

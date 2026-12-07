@@ -678,6 +678,9 @@
   }
   .login-erro.visivel { display: block; }
   .login-aviso { font-size: 12px; color: var(--color-text-secondary); margin-top: 8px; line-height: 1.5; }
+  .login-rodape { text-align: center; margin-top: 18px; font-size: 13px; color: var(--color-text-secondary); }
+  .login-rodape a { color: var(--color-text-secondary); text-decoration: none; }
+  .login-rodape a:hover { color: var(--color-text-primary); text-decoration: underline; }
   .login-voltar { background: none; border: none; color: var(--color-text-secondary); font-size: 13px; cursor: pointer; padding: 0; margin-top: 14px; }
   .login-voltar:hover { color: var(--color-text-primary); }
 
@@ -804,6 +807,7 @@
 
     <div class="login-erro" id="login-erro" role="alert"></div>
     <p class="login-aviso" id="aviso-email" hidden>O login por e-mail ainda não está configurado (falta a chave do Resend no servidor) — o envio do código não funciona. O login com Google continua funcionando quando configurado.</p>
+    <p class="login-rodape"><a href="/privacidade">Privacidade</a> · <a href="/termos">Termos</a></p>
   </div>
 </div>
 <div class="fundo-sidebar" id="fundo-sidebar"></div>

@@ -71,6 +71,29 @@ fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: Reposito
     rotasFluxo(repo, banco, repoAuth)
     rotasAuth(repoAuth)
     routing {
+        // Páginas legais públicas (sem login): o Google exige os links
+        // na tela de consentimento OAuth. São rotas explícitas — e não
+        // só arquivos estáticos — para que a URL seja exatamente
+        // /privacidade e /termos; ficam ANTES do staticResources.
+        get("/privacidade") { call.responderPaginaLegal("/static/privacidade.html") }
+        get("/termos") { call.responderPaginaLegal("/static/termos.html") }
+        // Verificação de domínio do Google Search Console (arquivo
+        // HTML baixado no Console): pública, sem login — o Google
+        // precisa acessar sem autenticação. Fica ANTES do
+        // staticResources, como as páginas legais. O conteúdo é o
+        // arquivo original, byte a byte, sem alteração.
+        get("/googlea68731363b5e2388.html") {
+            val texto = Application::class.java.getResource("/static/googlea68731363b5e2388.html")?.readText()
+                ?: return@get call.respond(HttpStatusCode.NotFound)
+            call.respondText(texto, ContentType.Text.Plain)
+        }
         staticResources("/", "static")
     }
+}
+
+/** Serve uma página legal (HTML estático) lida do classpath. */
+private suspend fun ApplicationCall.responderPaginaLegal(recurso: String) {
+    val texto = Application::class.java.getResource(recurso)?.readText()
+        ?: return respond(HttpStatusCode.NotFound)
+    respondText(texto, ContentType.Text.Html)
 }

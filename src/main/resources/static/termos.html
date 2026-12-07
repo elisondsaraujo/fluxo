@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Termos de Serviço — Fluxo</title>
+<script>
+  // Tema aplicado antes da primeira pintura (mesma regra do app).
+  try {
+    var t = localStorage.getItem("fluxo-tema");
+    document.documentElement.setAttribute("data-theme", t === "claro" ? "claro" : "escuro");
+  } catch (e) {
+    document.documentElement.setAttribute("data-theme", "escuro");
+  }
+</script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --color-primary: #f59e0b;
+    --color-accent: #d97706;
+    --color-surface-dark: rgba(45, 30, 22, 0.78);
+    --color-surface-glass: rgba(255, 255, 255, 0.16);
+    --color-text-primary: #ffffff;
+    --color-text-secondary: rgba(255, 255, 255, 0.72);
+    --borda-vidro: rgba(255, 255, 255, 0.14);
+    --sombra-painel: 0 12px 32px rgba(35, 20, 12, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --radius-lg: 20px;
+    --blur-glass: 20px;
+    --fundo-imagem: url("https://images.unsplash.com/photo-1611464763511-4a5909127714?ixid=M3w2OTEyOTF8MHwxfGFsbHx8fHx8fHx8fDE3ODU0MTMyMTd8&ixlib=rb-4.1.0&w=1600&h=1200&q=85&auto=format,compress&fm=webp");
+  }
+  html[data-theme="claro"] {
+    --color-text-primary: #3a2a1e;
+    --color-text-secondary: rgba(58, 42, 30, 0.72);
+    --color-surface-dark: rgba(255, 255, 255, 0.55);
+    --color-surface-glass: rgba(255, 255, 255, 0.55);
+    --borda-vidro: rgba(58, 42, 30, 0.18);
+    --sombra-painel: 0 12px 32px rgba(58, 42, 30, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--color-text-primary);
+    color-scheme: dark;
+    background-color: #e8703a;
+    background-image:
+      linear-gradient(rgba(35, 20, 12, 0.12), rgba(35, 20, 12, 0.08)),
+      var(--fundo-imagem),
+      linear-gradient(135deg, #f6a55c 0%, #f28c38 45%, #e8703a 75%, #d95d2b 100%);
+    background-size: cover, cover, cover;
+    background-position: center, center, center;
+    background-attachment: fixed, fixed, fixed;
+    background-repeat: no-repeat;
+    min-height: 100vh;
+    padding: 24px 16px 48px;
+  }
+  html[data-theme="claro"] body { color-scheme: light; }
+  a { color: var(--color-primary); }
+  a:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  .legal {
+    max-width: 760px;
+    margin: 0 auto;
+    background: var(--color-surface-dark);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--sombra-painel);
+    padding: 32px 28px;
+  }
+  .voltar { display: inline-block; margin-bottom: 20px; font-size: 14px; font-weight: 600; text-decoration: none; }
+  .voltar:hover { text-decoration: underline; }
+  h1 { font-size: 26px; line-height: 1.25; margin-bottom: 6px; }
+  .data { color: var(--color-text-secondary); font-size: 13px; margin-bottom: 24px; }
+  h2 { font-size: 18px; margin: 26px 0 8px; }
+  p, li { font-size: 15px; line-height: 1.65; }
+  p { margin-bottom: 10px; }
+  ul { padding-left: 20px; margin-bottom: 10px; }
+  li { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<main class="legal">
+  <a class="voltar" href="/">← Voltar ao Fluxo</a>
+  <h1>Termos de Serviço</h1>
+  <p class="data">Última atualização: 7 de dezembro de 2026.</p>
+
+  <h2>1. O serviço</h2>
+  <p>O Fluxo é um aplicativo de quadros Kanban para organizar tarefas em colunas e cartões, com prazos, subtarefas, comentários e anexos. O serviço é desenvolvido e mantido por Elison Araujo, e o contato é <a href="mailto:elisonaraujo7777@gmail.com">elisonaraujo7777@gmail.com</a>.</p>
+  <p>Ao criar uma conta ou usar o Fluxo, você concorda com estes termos. Se não concordar, não use o serviço.</p>
+
+  <h2>2. A sua conta</h2>
+  <p>Para usar o Fluxo é preciso criar uma conta com e-mail e senha ou entrar com a conta Google. Você é responsável por manter a sua senha em sigilo e por todas as ações feitas na sua conta. Não compartilhe a sua senha com ninguém e avise pelo e-mail de contato se suspeitar de acesso não autorizado à sua conta.</p>
+  <p>Você deve informar um e-mail válido, pois é por ele que chegam os códigos de verificação e de redefinição de senha.</p>
+
+  <h2>3. Uso aceitável</h2>
+  <p>Ao usar o Fluxo, você concorda em:</p>
+  <ul>
+    <li>não usar o serviço para fins ilegais ou para violar direitos de terceiros;</li>
+    <li>não tentar acessar contas de outros usuários nem burlar a segurança do serviço;</li>
+    <li>não enviar conteúdo malicioso, como vírus ou arquivos destinados a prejudicar o serviço;</li>
+    <li>não sobrecarregar o serviço com uso abusivo ou automatizado.</li>
+  </ul>
+
+  <h2>4. Seu conteúdo</h2>
+  <p>Os quadros, cartões, comentários e arquivos que você cria no Fluxo continuam sendo seus. Você é responsável pelo conteúdo que cria e armazena no serviço. Não nos responsabilizamos pelo conteúdo criado pelos usuários nem por perdas causadas por conteúdo apagado por você ou por terceiros com acesso à sua conta.</p>
+
+  <h2>5. Disponibilidade e limitações</h2>
+  <p>O Fluxo é fornecido "como está", sem garantia de disponibilidade contínua. O serviço pode passar por manutenções e interrupções, e recursos podem ser alterados ou removidos. Os anexos têm limite de tamanho e de quantidade por cartão, informado no próprio aplicativo.</p>
+  <p>Recomendamos manter cópia dos seus dados importantes fora do aplicativo.</p>
+
+  <h2>6. Encerramento</h2>
+  <p>Você pode parar de usar o Fluxo quando quiser e pode pedir a exclusão da sua conta pelo e-mail de contato, conforme descrito na <a href="/privacidade">Política de Privacidade</a>. Contas que violem estes termos podem ser suspensas ou encerradas.</p>
+
+  <h2>7. Alterações destes termos</h2>
+  <p>Estes termos podem ser alterados quando o serviço mudar. A data de atualização no topo desta página será alterada e mudanças relevantes serão comunicadas dentro do aplicativo. Continuar usando o Fluxo após uma alteração significa concordar com os novos termos.</p>
+
+  <h2>8. Contato</h2>
+  <p>Dúvidas sobre estes termos: <a href="mailto:elisonaraujo7777@gmail.com">elisonaraujo7777@gmail.com</a>.</p>
+</main>
+</body>
+</html>

@@ -41,7 +41,12 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   anti-CSRF em cookie HttpOnly) ou e-mail + senha com verificação por
   código de 6 dígitos (Resend). Criar conta, esqueci a senha
   (redefinição por código) e sair — tudo na tela de login, no mesmo
-  desenho do app. O perfil no rodapé da sidebar mostra o nome real
+  desenho do app. O rodapé da tela de login tem os links
+  **Privacidade** (`/privacidade`) e **Termos** (`/termos`) — páginas
+  públicas, no mesmo desenho do app, exigidas pela tela de
+  consentimento OAuth do Google. O arquivo de verificação do Google
+  Search Console (`/googlea68731363b5e2388.html`, público, sem login)
+  prova a propriedade do domínio — não remover. O perfil no rodapé da sidebar mostra o nome real
   da sessão (do Google ou informado no cadastro; sem nome, usa o
   prefixo do e-mail) com as iniciais no avatar — nunca um nome fixo.
   O menu do perfil (chevron) mostra o e-mail da sessão e o Sair.
@@ -222,6 +227,9 @@ outra conta, 404.
 | Método | Rota | Descrição |
 | --- | --- | --- |
 | `GET` | `/health` | `{"status":"ok"}` (com ping no banco) |
+| `GET` | `/privacidade` | Política de Privacidade (pública, sem login — link exigido na tela de consentimento OAuth do Google) |
+| `GET` | `/termos` | Termos de Serviço (pública, sem login — link exigido na tela de consentimento OAuth do Google) |
+| `GET` | `/googlea68731363b5e2388.html` | Arquivo de verificação do Google Search Console (público, sem login — conteúdo exato do arquivo baixado no Console; não remover) |
 | `GET` | `/api/quadros` | Lista quadros ativos com total de cartões |
 | `GET` | `/api/quadros/arquivados` | Lista quadros arquivados |
 | `POST` | `/api/quadros` | Cria quadro: `{nome, modelo: "branco" \| "consultorio", cor?}` |
@@ -291,18 +299,15 @@ gradle test
 > CI antes de considerar um deploy validado — nesta VM a verificação
 > usa `kotlinc` + JUnit Console (ver `~/workspace/fluxo-scripts/`).
 
-Verificação local feita aqui: **77/77 testes** (SQLite + Postgres via
-H2 em modo PostgreSQL), **e2e 93/93** no SQLite (servidor no ar, auth
+Verificação local feita aqui: **78/78 testes** (SQLite + Postgres via
+H2 em modo PostgreSQL), **e2e 96/96** no SQLite (servidor no ar, auth
 completa com código carimbado no banco de teste, isolamento por
 usuário, tarefas com subtarefas/comentários/anexos, arquivamento e
-duplicação, persistência após reiniciar) + **e2e 34/34** no caminho
+duplicação, persistência após reiniciar, páginas legais públicas) + **e2e 36/36** no caminho
 Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo
-PostgreSQL) + **teste de frontend 48/48** em jsdom (tela de login,
-perfil com o nome da sessão, estados vazios por display computado,
-busca, lista, tema, notificações, compartilhar, criação rápida,
-configurações, arquivar/restaurar/duplicar pela UI, menu do cartão,
-menu do perfil com Sair, prazos relativos e modal de detalhe com
-subtarefas e comentários).
+PostgreSQL) + **teste de frontend 13/13** em jsdom (páginas legais e
+rodapé do login com os links — `~/workspace/fluxo-scripts/fluxo-domtest/`,
+recriado depois que o teste anterior se perdeu com o `/tmp`).
 
 > Não verificado localmente: o fluxo real do Google e do Resend (sem
 > credenciais nesta VM), a conexão real com o Neon (o caminho

@@ -1060,5 +1060,36 @@ class FluxoTest {
             assertTrue(RateLimit.tentar(chaveCurta, 1, 1))
         }
     }
+
+    // ------------------------- Páginas legais -------------------------
+
+    @Test
+    fun `paginas legais existem com titulos e trechos-chave`() {
+        val base = File("src/main/resources/static")
+        val privacidade = File(base, "privacidade.html").readText()
+        assertTrue(privacidade.contains("Política de Privacidade"))
+        assertTrue(privacidade.contains("LGPD"))
+        assertTrue(privacidade.contains("elisonaraujo7777@gmail.com"))
+        assertTrue(privacidade.contains("Voltar ao Fluxo"))
+        // Não há rota de exclusão de conta: a política manda pedir por e-mail.
+        assertTrue(privacidade.contains("exclusão completa da conta"))
+        val termos = File(base, "termos.html").readText()
+        assertTrue(termos.contains("Termos de Serviço"))
+        assertTrue(termos.contains("elisonaraujo7777@gmail.com"))
+        assertTrue(termos.contains("Voltar ao Fluxo"))
+        // Rodapé da tela de login com os dois links.
+        val index = File(base, "index.html").readText()
+        assertTrue(index.contains("href=\"/privacidade\""))
+        assertTrue(index.contains("href=\"/termos\""))
+    }
+
+    @Test
+    fun `arquivo de verificacao do Google tem conteudo exato`() {
+        // Arquivo baixado no Google Search Console: o conteúdo é
+        // exatamente uma linha, sem quebra de linha final. Qualquer
+        // byte a mais ou a menos invalida a verificação do domínio.
+        val arquivo = File("src/main/resources/static/googlea68731363b5e2388.html")
+        assertEquals("google-site-verification: googlea68731363b5e2388.html", arquivo.readText())
+    }
 }
 
