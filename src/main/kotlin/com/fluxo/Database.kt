@@ -3,6 +3,7 @@ package com.fluxo
 import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
+import java.util.Properties
 
 enum class ModoBanco { SQLITE, POSTGRES }
 
@@ -15,7 +16,11 @@ enum class ModoBanco { SQLITE, POSTGRES }
  */
 sealed interface ConfigBanco {
     data class Sqlite(val caminho: String) : ConfigBanco
-    data class Postgres(val jdbcUrl: String) : ConfigBanco
+    data class Postgres(
+        val jdbcUrl: String,
+        val usuario: String? = null,
+        val senha: String? = null
+    ) : ConfigBanco
 }
 
 /**
@@ -58,7 +63,12 @@ class Banco(val config: ConfigBanco) {
 
     private fun abrirConexao(): Connection = when (val c = config) {
         is ConfigBanco.Sqlite -> DriverManager.getConnection("jdbc:sqlite:${c.caminho}")
-        is ConfigBanco.Postgres -> DriverManager.getConnection(c.jdbcUrl)
+        is ConfigBanco.Postgres -> {
+            val props = Properties()
+            c.usuario?.let { props.setProperty("user", it) }
+            c.senha?.let { props.setProperty("password", it) }
+            DriverManager.getConnection(c.jdbcUrl, props)
+        }
     }
 
     private fun migrar() {
@@ -245,21 +255,91 @@ class Banco(val config: ConfigBanco) {
          * cache deles (`prepareThreshold=0`) evita erros no meio das
          * transações. Sem custo relevante para este volume de uso.
          */
-        fun converterDatabaseUrl(databaseUrl: String?): String? {
+        /**
+         * Converte `DATABASE_URL` (formato `postgres://`/`postgresql://`,
+         * como a integração Neon da Vercel injeta) em configuração
+         * Postgres. As credenciais saem da URL e vão por `Properties`:
+         * o driver JDBC 42.7.4 não aceita `usuario:senha@host` sem porta
+         * explícita na URL (lê `senha@host` como porta e rejeita a URL)
+         * e uma senha com `@`, `?`, `&`, `#` ou `/` também quebra o
+         * parse. Passar usuário/senha por `Properties` imuniza contra
+         * os dois problemas. Escapes `%XX` nas credenciais são
+         * decodificados; `+` é preservado (não vira espaço).
+         */
+        fun converterDatabaseUrl(databaseUrl: String?): ConfigBanco.Postgres? {
             val bruto = databaseUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            val base = when {
+            val (semEsquema, jdbc) = when {
                 bruto.startsWith("postgres://") ->
-                    "jdbc:postgresql://" + bruto.removePrefix("postgres://")
+                    bruto.removePrefix("postgres://") to "jdbc:postgresql://"
                 bruto.startsWith("postgresql://") ->
-                    "jdbc:postgresql://" + bruto.removePrefix("postgresql://")
-                bruto.startsWith("jdbc:postgresql://") -> bruto
-                bruto.startsWith("jdbc:") -> return bruto
+                    bruto.removePrefix("postgresql://") to "jdbc:postgresql://"
+                bruto.startsWith("jdbc:postgresql://") ->
+                    bruto.removePrefix("jdbc:postgresql://") to "jdbc:postgresql://"
+                bruto.startsWith("jdbc:") -> return ConfigBanco.Postgres(bruto)
                 else -> throw IllegalArgumentException(
                     "DATABASE_URL inválida: esperado postgres:// ou jdbc:postgresql://"
                 )
             }
-            return if (base.contains("prepareThreshold=")) base
-            else base + if (base.contains("?")) "&prepareThreshold=0" else "?prepareThreshold=0"
+            // O último '@' separa as credenciais do host: a senha pode
+            // conter '@', '?', '#', '/' ou ':' — procurar o fim da
+            // autoridade pelo primeiro '/' ou '?' falharia com esses
+            // caracteres na senha. (O caminho e os parâmetros do Neon
+            // não contêm '@', então o último '@' da URL é o divisor.)
+            val arroba = semEsquema.lastIndexOf('@')
+            val (usuario, senha, hostEResto) = if (arroba < 0) {
+                Triple(null, null, semEsquema)
+            } else {
+                val credenciais = semEsquema.substring(0, arroba)
+                val doisPontos = credenciais.indexOf(':')
+                if (doisPontos < 0) {
+                    Triple(decodificarPercentual(credenciais), null, semEsquema.substring(arroba + 1))
+                } else {
+                    Triple(
+                        decodificarPercentual(credenciais.substring(0, doisPontos)),
+                        decodificarPercentual(credenciais.substring(doisPontos + 1)),
+                        semEsquema.substring(arroba + 1)
+                    )
+                }
+            }
+            // Host = até a primeira "/" ou "?" depois das credenciais.
+            val fimHost = hostEResto.indexOfFirst { it == '/' || it == '?' }
+                .takeIf { it >= 0 } ?: hostEResto.length
+            val hostPort = hostEResto.substring(0, fimHost)
+            val resto = hostEResto.substring(fimHost)
+            var base = jdbc + hostPort + resto
+            if (!base.contains("prepareThreshold=")) {
+                base += if (base.contains("?")) "&prepareThreshold=0" else "?prepareThreshold=0"
+            }
+            return ConfigBanco.Postgres(base, usuario, senha)
+        }
+
+        /** Decodifica escapes `%XX` (UTF-8); `+` e `%` inválido ficam como estão. */
+        private fun decodificarPercentual(texto: String): String {
+            val bytes = ArrayList<Byte>()
+            val saida = StringBuilder()
+            var i = 0
+            fun descarregar() {
+                if (bytes.isNotEmpty()) {
+                    saida.append(String(bytes.toByteArray(), Charsets.UTF_8))
+                    bytes.clear()
+                }
+            }
+            while (i < texto.length) {
+                val c = texto[i]
+                if (c == '%' && i + 2 < texto.length) {
+                    val valor = texto.substring(i + 1, i + 3).toIntOrNull(16)
+                    if (valor != null) {
+                        bytes.add(valor.toByte())
+                        i += 3
+                        continue
+                    }
+                }
+                descarregar()
+                saida.append(c)
+                i++
+            }
+            descarregar()
+            return saida.toString()
         }
 
         fun postgres(jdbcUrl: String): Banco = Banco(ConfigBanco.Postgres(jdbcUrl))
@@ -269,8 +349,8 @@ class Banco(val config: ConfigBanco) {
          * sem ela, SQLite local via `DB_PATH` (padrão `fluxo.db`).
          */
         fun criar(): Banco {
-            val url = converterDatabaseUrl(System.getenv("DATABASE_URL"))
-            return if (url != null) postgres(url)
+            val pg = converterDatabaseUrl(System.getenv("DATABASE_URL"))
+            return if (pg != null) Banco(pg)
             else Banco(resolverCaminhoBanco(System.getenv("DB_PATH")))
         }
     }

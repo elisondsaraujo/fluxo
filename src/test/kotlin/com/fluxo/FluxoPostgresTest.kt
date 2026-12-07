@@ -113,32 +113,72 @@ class FluxoPostgresTest {
     @Test
     fun `converterDatabaseUrl aceita postgres e jdbc postgresql`() {
         assertEquals(
-            "jdbc:postgresql://usuario:senha@host:5432/neondb?sslmode=require&prepareThreshold=0",
+            ConfigBanco.Postgres(
+                "jdbc:postgresql://host:5432/neondb?sslmode=require&prepareThreshold=0",
+                "usuario", "senha"
+            ),
             Banco.converterDatabaseUrl("postgres://usuario:senha@host:5432/neondb?sslmode=require")
         )
         assertEquals(
-            "jdbc:postgresql://host:5432/db?prepareThreshold=0",
+            ConfigBanco.Postgres("jdbc:postgresql://host:5432/db?prepareThreshold=0"),
             Banco.converterDatabaseUrl("jdbc:postgresql://host:5432/db")
         )
         // Sem query string, o parâmetro entra com ?.
         assertEquals(
-            "jdbc:postgresql://host:5432/db?prepareThreshold=0",
+            ConfigBanco.Postgres("jdbc:postgresql://host:5432/db?prepareThreshold=0"),
             Banco.converterDatabaseUrl("postgres://host:5432/db")
         )
         // A integração Neon da Vercel injeta a URL com o esquema
-        // postgresql:// (formato padrão do Neon) — rejeitar esse
-        // esquema derrubava o app no boot em produção.
+        // postgresql:// (formato padrão do Neon).
         assertEquals(
-            "jdbc:postgresql://usuario:senha@ep-exemplo.us-east-2.aws.neon.tech/neondb?sslmode=require&prepareThreshold=0",
+            ConfigBanco.Postgres(
+                "jdbc:postgresql://ep-exemplo.us-east-2.aws.neon.tech/neondb?sslmode=require&prepareThreshold=0",
+                "usuario", "senha"
+            ),
             Banco.converterDatabaseUrl("postgresql://usuario:senha@ep-exemplo.us-east-2.aws.neon.tech/neondb?sslmode=require")
         )
+    }
+
+    @Test
+    fun `converterDatabaseUrl tira credenciais com caracteres especiais da URL`() {
+        // Senha com @ ? & # / : o driver JDBC 42.7.4 rejeita a URL
+        // quando as credenciais vão embutidas (lê senha@host como
+        // porta). Via Properties a senha chega intacta.
+        val config = Banco.converterDatabaseUrl(
+            "postgresql://neondb_owner:p@ss?x&y#z/w:1@ep-exemplo.us-east-2.aws.neon.tech/neondb?channel_binding=require&sslmode=require"
+        )!!
+        assertEquals(
+            "jdbc:postgresql://ep-exemplo.us-east-2.aws.neon.tech/neondb?channel_binding=require&sslmode=require&prepareThreshold=0",
+            config.jdbcUrl
+        )
+        assertEquals("neondb_owner", config.usuario)
+        assertEquals("p@ss?x&y#z/w:1", config.senha)
+        // Escapes %XX são decodificados; '+' é preservado.
+        val codificada = Banco.converterDatabaseUrl(
+            "postgresql://usuario:p%40ss%3Ax+y%2Fz@host:5432/db"
+        )!!
+        assertEquals("usuario", codificada.usuario)
+        assertEquals("p@ss:x+y/z", codificada.senha)
+    }
+
+    @Test
+    fun `banco postgres conecta com usuario e senha por Properties`() {
+        // Prova o caminho que a produção usa: credenciais fora da URL.
+        val url = "jdbc:h2:mem:fluxo_pg_props_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
+        val comCredenciais = Banco(ConfigBanco.Postgres(url, "sa", ""))
+        try {
+            assertTrue(comCredenciais.ping())
+            assertEquals(ModoBanco.POSTGRES, comCredenciais.modo)
+        } finally {
+            comCredenciais.fechar()
+        }
     }
 
     @Test
     fun `converterDatabaseUrl preserva prepareThreshold ja definido`() {
         val url = "postgres://host:5432/db?sslmode=require&prepareThreshold=0"
         assertEquals(
-            "jdbc:postgresql://host:5432/db?sslmode=require&prepareThreshold=0",
+            ConfigBanco.Postgres("jdbc:postgresql://host:5432/db?sslmode=require&prepareThreshold=0"),
             Banco.converterDatabaseUrl(url)
         )
     }
@@ -146,7 +186,7 @@ class FluxoPostgresTest {
     @Test
     fun `converterDatabaseUrl aceita qualquer jdbc para teste local`() {
         val h2 = "jdbc:h2:mem:teste;MODE=PostgreSQL"
-        assertEquals(h2, Banco.converterDatabaseUrl(h2))
+        assertEquals(ConfigBanco.Postgres(h2), Banco.converterDatabaseUrl(h2))
     }
 
     @Test
