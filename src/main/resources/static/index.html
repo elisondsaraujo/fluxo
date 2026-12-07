@@ -81,7 +81,10 @@
       linear-gradient(135deg, #f6a55c 0%, #f28c38 45%, #e8703a 75%, #d95d2b 100%);
     background-size: cover, cover, cover;
     background-position: center, center, center;
-    background-attachment: fixed, fixed, fixed;
+    /* attachment scroll, não fixed: navegadores de celular não renderizam fundo fixo
+       (a foto some e só aparece o gradiente de fallback); o body nunca rola
+       (overflow: hidden, 100% de altura), então o fundo fica parado do mesmo jeito. */
+    background-attachment: scroll;
     background-repeat: no-repeat;
     overflow: hidden;
   }
