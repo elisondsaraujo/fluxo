@@ -46,7 +46,9 @@
     --radius-md: 20px;
     --radius-lg: 20px;
     --blur-glass: 20px;
-    --sidebar-largura: 208px;
+    --sidebar-largura: 204px;
+    --sidebar-bg: rgba(45, 30, 22, 0.88);
+    --nav-ativo: rgba(255, 255, 255, 0.22);
     /* Textura laranja quente (mármore/seda) — foto do Unsplash por FlyD. */
     --fundo-imagem: url("https://images.unsplash.com/photo-1611464763511-4a5909127714?ixid=M3w2OTEyOTF8MHwxfGFsbHx8fHx8fHx8fDE3ODU0MTMyMTd8&ixlib=rb-4.1.0&w=1600&h=1200&q=85&auto=format,compress&fm=webp");
   }
@@ -65,6 +67,8 @@
     --texto-escuro: #3a2a1e;
     --borda-vidro: rgba(58, 42, 30, 0.18);
     --sombra-painel: 0 12px 32px rgba(58, 42, 30, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    --sidebar-bg: rgba(255, 255, 255, 0.68);
+    --nav-ativo: rgba(58, 42, 30, 0.10);
   }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -72,7 +76,7 @@
     color-scheme: dark;
     background-color: #e8703a;
     background-image:
-      linear-gradient(rgba(35, 20, 12, 0.12), rgba(35, 20, 12, 0.08)),
+      linear-gradient(rgba(255, 241, 224, 0.25), rgba(255, 241, 224, 0.15)),
       var(--fundo-imagem),
       linear-gradient(135deg, #f6a55c 0%, #f28c38 45%, #e8703a 75%, #d95d2b 100%);
     background-size: cover, cover, cover;
@@ -111,8 +115,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 24px 14px 20px;
-    background-color: var(--color-surface-dark);
+    padding: 52px 14px 56px;
+    background-color: var(--sidebar-bg);
     -webkit-backdrop-filter: blur(var(--blur-glass));
     backdrop-filter: blur(var(--blur-glass));
     border-right: 1px solid var(--borda-vidro);
@@ -120,14 +124,14 @@
     color: var(--color-text-primary);
     z-index: 40;
   }
-  .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: .3px; padding: 2px 10px 18px; white-space: nowrap; }
-  .logo { display: flex; gap: 2px; align-items: flex-end; height: 20px; }
-  .logo i { display: block; width: 5px; background: var(--color-text-primary); border-radius: 2px; }
-  .logo i:nth-child(1) { height: 9px; }
-  .logo i:nth-child(2) { height: 14px; }
-  .logo i:nth-child(3) { height: 19px; }
-  .logo i:nth-child(4) { height: 15px; }
-  .nav { display: flex; flex-direction: column; gap: 4px; }
+  .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; letter-spacing: .3px; padding: 2px 10px 18px 34px; white-space: nowrap; }
+  .logo { display: flex; gap: 3px; align-items: flex-end; height: 36px; }
+  .logo i { display: block; width: 6px; background: var(--color-text-primary); border-radius: 2px; }
+  .logo i:nth-child(1) { height: 16px; }
+  .logo i:nth-child(2) { height: 24px; }
+  .logo i:nth-child(3) { height: 34px; }
+  .logo i:nth-child(4) { height: 28px; }
+  .nav { display: flex; flex-direction: column; gap: 12px; margin-top: 56px; }
   .nav-item {
     display: flex; align-items: center; gap: 12px;
     width: 100%; text-align: left;
@@ -136,7 +140,7 @@
     color: var(--color-text-secondary);
   }
   .nav-item:hover { background: var(--hover); color: var(--color-text-primary); }
-  .nav-item.ativo { background: var(--color-surface-glass); color: var(--color-text-primary); }
+  .nav-item.ativo { background: var(--nav-ativo); color: var(--color-text-primary); }
   .nav-item .icone {
     width: 28px; height: 28px; flex-shrink: 0; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
@@ -144,7 +148,7 @@
   .nav-item .icone svg { width: 18px; height: 18px; }
   .nav-item.ativo .icone { background: rgba(255, 255, 255, 0.22); }
   html[data-theme="claro"] .nav-item.ativo .icone { background: rgba(58, 42, 30, 0.18); }
-  .sidebar-rodape { margin-top: auto; display: flex; flex-direction: column; gap: 12px; padding: 0 4px; }
+  .sidebar-rodape { margin-top: auto; display: flex; flex-direction: column; gap: 24px; padding: 0 4px; }
   .tema-toggle {
     display: flex; align-items: center; gap: 4px; align-self: flex-start;
     background: var(--color-surface-glass); border: 1px solid var(--borda-vidro);
@@ -152,7 +156,7 @@
   }
   .tema-toggle button {
     background: transparent; border: none; border-radius: 999px;
-    width: 34px; height: 30px; font-size: 15px; line-height: 1;
+    width: 38px; height: 34px; font-size: 15px; line-height: 1;
     color: var(--color-text-secondary);
   }
   .tema-toggle button.ativo { background: var(--color-surface-dark); color: var(--color-text-primary); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
@@ -164,7 +168,7 @@
   }
   .perfil:hover { background: var(--hover); }
   .perfil .avatar {
-    width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%;
+    width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%;
     background: var(--color-surface-card); color: var(--texto-escuro);
     display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
   }
@@ -184,8 +188,8 @@
      (~466px no total) estourava a tela de 320px e o sino e o "+"
      ficavam cortados (`.principal` tem overflow: hidden). */
   .navbar {
-    display: flex; align-items: center; gap: 16px;
-    padding: 20px 24px 0; flex-shrink: 0; z-index: 20; min-width: 0;
+    display: flex; align-items: center; gap: 14px;
+    padding: 32px 24px 0; flex-shrink: 0; z-index: 20; min-width: 0;
   }
   .btn-menu-lateral {
     display: none; flex-shrink: 0; width: 44px; height: 44px;
@@ -196,7 +200,7 @@
   }
   .busca {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
-    height: 52px; padding: 0 18px; position: relative;
+    height: 64px; padding: 0 20px; position: relative;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); border-radius: 999px;
@@ -229,7 +233,7 @@
   .resultados-busca button:hover { background: var(--hover); }
   .resultados-busca .rotulo { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--color-text-secondary); padding: 6px 10px 2px; }
   .btn-circulo {
-    flex-shrink: 0; width: 52px; height: 52px; border-radius: 50%;
+    flex-shrink: 0; width: 64px; height: 64px; border-radius: 50%;
     border: 1px solid var(--borda-vidro); position: relative;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
@@ -237,7 +241,7 @@
     box-shadow: var(--sombra-painel);
   }
   .btn-circulo:hover { background-color: var(--hover-forte); }
-  .btn-circulo svg { width: 20px; height: 20px; vertical-align: -3px; }
+  .btn-circulo svg { width: 22px; height: 22px; vertical-align: -3px; }
   .bolinha {
     position: absolute; top: -2px; right: -2px;
     min-width: 18px; height: 18px; padding: 0 4px;
@@ -258,13 +262,13 @@
      No desktop a scrollbar fica visível (nada escondido). */
   .barra-quadro {
     display: flex; align-items: center; gap: 14px;
-    padding: 10px 12px 10px 20px; margin: 16px 24px 0; flex-shrink: 0;
+    padding: 20px 16px 20px 24px; margin: 28px 24px 0; flex-shrink: 0;
     overflow-x: auto;
     color: var(--color-text-primary);
     background-color: var(--color-surface-dark);
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
+    border: 1px solid var(--borda-vidro); border-radius: 999px;
     box-shadow: var(--sombra-painel);
   }
   .barra-quadro .spacer { flex: 1; }
@@ -277,7 +281,7 @@
   .seletor-quadro {
     appearance: none; -webkit-appearance: none;
     background: transparent; border: none; outline: none;
-    font-size: 20px; font-weight: 700; color: var(--color-text-primary);
+    font-size: 22px; font-weight: 700; color: var(--color-text-primary);
     max-width: 300px; width: 100%; min-width: 0; text-overflow: ellipsis;
     cursor: pointer; padding: 4px 2px;
   }
@@ -291,7 +295,7 @@
   .cores { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
   #btn-cor-personalizada { flex-shrink: 0; } /* sem isto o "+" espremia em oval no celular */
   .cor-dot {
-    width: 26px; height: 26px; border-radius: 50%;
+    width: 30px; height: 30px; border-radius: 50%;
     border: 2px solid rgba(255, 255, 255, 0.35); cursor: pointer; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;
     font-size: 15px; line-height: 1; color: var(--color-text-primary);
@@ -307,7 +311,7 @@
     white-space: nowrap;
   }
   .btn:hover { background: var(--hover-forte); }
-  .barra-quadro .btn { flex-shrink: 0; } /* Compartilhar e Mais nunca espremem */
+  .barra-quadro .btn { flex-shrink: 0; border-radius: 999px; padding: 12px 18px; } /* Compartilhar e Mais nunca espremem */
   .btn-primario { background: linear-gradient(120deg, var(--color-primary), var(--color-accent)); color: #fff; border-color: transparent; }
   .btn-primario:hover { background: linear-gradient(120deg, #fbbf24, var(--color-primary)); }
   .btn-perigo { background: #eb5a46; color: #fff; border-color: transparent; }
@@ -323,7 +327,7 @@
      tab bar em vez de passar por baixo. */
   .quadro {
     flex: 1; display: flex; align-items: flex-start; gap: 24px;
-    padding: 16px 24px; padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    padding: 24px 24px; padding-bottom: calc(76px + env(safe-area-inset-bottom));
     overflow-x: auto; overflow-y: hidden;
     background: transparent; min-height: 0;
   }
@@ -342,7 +346,7 @@
     border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
     box-shadow: var(--sombra-painel);
     color: var(--color-text-primary);
-    width: 340px; min-width: 340px; max-height: 100%;
+    width: 312px; min-width: 312px; max-height: 100%;
     display: flex; flex-direction: column;
   }
   .coluna-cabecalho {
@@ -350,7 +354,7 @@
     padding: 16px 16px 10px; background: transparent; color: var(--color-text-primary);
   }
   .coluna-titulo {
-    font-size: 16px; font-weight: 700; flex: 1; overflow: hidden;
+    font-size: 17px; font-weight: 700; flex: 1; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
     padding: 2px 4px; border-radius: 4px;
   }
@@ -362,8 +366,8 @@
   }
   .contador {
     background: var(--color-surface-glass); color: var(--color-text-primary);
-    font-size: 13px; font-weight: 700; width: 26px; height: 26px;
-    line-height: 26px; text-align: center; border-radius: 50%; padding: 0;
+    font-size: 13px; font-weight: 700; width: 28px; height: 28px;
+    line-height: 28px; text-align: center; border-radius: 50%; padding: 0;
     flex-shrink: 0;
   }
   .btn-menu {
@@ -378,7 +382,7 @@
   .coluna-vazia {
     color: var(--color-text-secondary); font-size: 14px; text-align: center;
     padding: 24px 12px; border: 2px dashed var(--borda-vidro); border-radius: var(--radius-sm);
-    min-height: 84px; display: flex; align-items: center; justify-content: center;
+    min-height: 96px; display: flex; align-items: center; justify-content: center;
   }
 
   /* ---------- Cartão ---------- */
@@ -393,7 +397,7 @@
   .cartao.arrastando { opacity: .45; transform: rotate(2deg); }
   .etiqueta {
     display: inline-block; font-size: 11px; font-weight: 700; line-height: 1;
-    padding: 5px 10px; border-radius: 8px; color: #fff; margin-bottom: 8px;
+    padding: 5px 10px; border-radius: 999px; color: #fff; margin-bottom: 8px;
   }
   .etiqueta.alta { background: #eb5a46; }
   .etiqueta.media { background: var(--color-primary); color: #2d1e16; }
@@ -421,7 +425,7 @@
   .rodape-coluna { padding: 10px; }
   .btn-adicionar-cartao {
     width: 100%; text-align: left; background: var(--color-surface-glass);
-    border: none; border-radius: 14px; padding: 12px;
+    border: none; border-radius: 12px; padding: 14px 12px;
     font-size: 14px; font-weight: 600; color: var(--color-text-primary);
   }
   .btn-adicionar-cartao:hover { background: var(--hover-forte); }
@@ -443,7 +447,7 @@
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     color: var(--color-text-primary); border: 1px solid var(--borda-vidro);
-    border-radius: 16px; min-width: 200px; padding: 16px;
+    border-radius: 12px; min-width: 180px; padding: 18px 16px;
     font-size: 15px; font-weight: 600; text-align: left; box-shadow: var(--sombra-painel);
     flex-shrink: 0;
   }
@@ -452,7 +456,7 @@
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
-    width: 340px; min-width: 340px; padding: 10px; box-shadow: var(--sombra-painel);
+    width: 312px; min-width: 312px; padding: 10px; box-shadow: var(--sombra-painel);
   }
   .nova-lista input {
     width: 100%; border: 2px solid var(--color-primary); border-radius: 6px;
@@ -514,15 +518,15 @@
 
   /* ---------- Alternador de visualização ---------- */
   .alternador-visao {
-    position: fixed; right: calc(24px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 70;
-    display: flex; gap: 4px; padding: 4px;
+    position: fixed; right: calc(28px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 70;
+    display: flex; gap: 6px; padding: 6px;
     background-color: var(--color-surface-dark);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); border-radius: 999px;
     box-shadow: var(--sombra-painel);
   }
   .alternador-visao button {
-    width: 44px; height: 40px; border: none; border-radius: 12px;
+    width: 52px; height: 44px; border: none; border-radius: 12px;
     background: transparent; color: var(--color-text-secondary); font-size: 16px; line-height: 1;
     display: flex; align-items: center; justify-content: center;
   }
@@ -658,12 +662,12 @@
     background: var(--painel);
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
     border: 1px solid var(--borda-vidro); color: var(--color-text-primary);
-    border-radius: 16px; padding: 12px 16px; font-size: 14px;
+    border-radius: 16px; padding: 18px 20px; font-size: 15px;
     box-shadow: 0 4px 16px rgba(35, 20, 12, 0.40);
     display: flex; align-items: center; gap: 10px;
   }
   .toast .marca-ok {
-    flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+    flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%;
     background: #61bd4f; color: #fff; display: flex; align-items: center;
     justify-content: center; font-size: 13px; font-weight: 700;
   }
@@ -748,6 +752,8 @@
   }
   @media (max-width: 768px) {
     .navbar { padding: 10px 12px 0; gap: 8px; }
+    .busca { height: 52px; }
+    .btn-circulo { width: 52px; height: 52px; }
     /* Barra do quadro no celular: QUEBRA em linhas em vez de rolar
        por dentro. A rolagem interna escondia o problema real — o flex
        encolhia o título até ~0px e as cores ficavam por cima do texto
@@ -868,7 +874,6 @@
   <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
     <div class="marca">
       <span class="logo"><i></i><i></i><i></i><i></i></span>
-      Fluxo
     </div>
     <nav class="nav" aria-label="Seções">
       <button type="button" class="nav-item ativo" id="nav-quadros"><span class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Quadros</button>
