@@ -525,14 +525,28 @@ class Banco(val config: ConfigBanco) {
             }
             if (lerVersaoPostgres() < 5) {
                 conexao.createStatement().use { stmt ->
-                    stmt.executeUpdate(
-                        """
-                        CREATE TABLE IF NOT EXISTS oauth_states (
-                            state_hash TEXT PRIMARY KEY,
-                            criado_em BIGINT NOT NULL
+                    // Dois containers podem migrar ao mesmo tempo (deploy
+                    // na Vercel): o CREATE TABLE IF NOT EXISTS não é
+                    // atômico sob concorrência — os dois veem a tabela
+                    // ausente e os dois tentam criar; o segundo morre com
+                    // unique_violation em pg_type (23505), não com
+                    // duplicate_table (42P07). Engolir só esses dois
+                    // erros: a tabela já existe, criada pelo outro
+                    // container, e a migração segue (o UPDATE do meta
+                    // abaixo é idempotente). Qualquer outro erro explode
+                    // como antes. Visto em produção em 2026-12-07.
+                    try {
+                        stmt.executeUpdate(
+                            """
+                            CREATE TABLE IF NOT EXISTS oauth_states (
+                                state_hash TEXT PRIMARY KEY,
+                                criado_em BIGINT NOT NULL
+                            )
+                            """.trimIndent()
                         )
-                        """.trimIndent()
-                    )
+                    } catch (e: java.sql.SQLException) {
+                        if (e.sqlState != "23505" && e.sqlState != "42P07") throw e
+                    }
                     val atualizados5 = stmt.executeUpdate(
                         "UPDATE meta SET valor = '5' WHERE chave = 'versao'"
                     )

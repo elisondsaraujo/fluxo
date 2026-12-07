@@ -1116,7 +1116,11 @@ class FluxoTest {
 
     @Test
     fun `oauth recusa email de outro provedor e mesmo provedor com outro sub`() {
-        repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-boa-123"))
+        // Conta de e-mail VERIFICADA: a regra estrita vale e o Google é
+        // recusado com conflito (conta pendente, sem verificação, é
+        // convertida — ver o teste seguinte).
+        val idAna = repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        repoAuth.marcarEmailVerificado(idAna)
         val outroProvider = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-1", "ana@exemplo.com", true)
         assertTrue(outroProvider is RepositorioAuth.ResultadoOAuth.EmailDeOutroProvedor)
         assertEquals("email", (outroProvider as RepositorioAuth.ResultadoOAuth.EmailDeOutroProvedor).providerExistente)
@@ -1126,6 +1130,66 @@ class FluxoTest {
         val outroSub = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-3", "g@exemplo.com", true)
         assertTrue(outroSub is RepositorioAuth.ResultadoOAuth.EmailDeOutroProvedor)
         assertEquals("sub-2", repoAuth.buscarUsuarioPorEmail("g@exemplo.com")!!.providerId)
+    }
+
+    @Test
+    fun `oauth converte conta de email nao verificada em conta google`() {
+        // Cadastro pendente morto: criado sem Resend, nunca verificável.
+        val id = repoAuth.criarUsuarioEmail("pendente@exemplo.com", Senhas.hash("senha-boa-123"), "Ana")!!
+        val resultado = repoAuth.criarOuBuscarUsuarioOAuth(
+            "google", "sub-9", "pendente@exemplo.com", true, "Ana Google"
+        )
+        assertTrue(resultado is RepositorioAuth.ResultadoOAuth.Ok)
+        val ok = resultado as RepositorioAuth.ResultadoOAuth.Ok
+        assertEquals(id, ok.usuarioId)
+        assertFalse(ok.criado) // a conta já existia — foi convertida, não criada
+        val usuario = repoAuth.buscarUsuarioPorId(id)!!
+        assertEquals("google", usuario.provider)
+        assertEquals("sub-9", usuario.providerId)
+        assertTrue(usuario.emailVerificado)
+        assertNull(usuario.senhaHash) // a senha morre: entra só pelo Google
+        assertEquals("Ana Google", usuario.nome) // nome do Google informado
+        // O login seguinte com o mesmo sub reencontra a mesma conta.
+        val deNovo = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-9", "pendente@exemplo.com", true)
+        assertEquals(id, (deNovo as RepositorioAuth.ResultadoOAuth.Ok).usuarioId)
+    }
+
+    @Test
+    fun `oauth converte conta pendente e preserva o nome sem nome do google`() {
+        val id = repoAuth.criarUsuarioEmail("pendente@exemplo.com", Senhas.hash("senha-boa-123"), "Ana")!!
+        val resultado = repoAuth.criarOuBuscarUsuarioOAuth(
+            "google", "sub-9", "pendente@exemplo.com", true, null
+        )
+        assertTrue(resultado is RepositorioAuth.ResultadoOAuth.Ok)
+        assertEquals(id, (resultado as RepositorioAuth.ResultadoOAuth.Ok).usuarioId)
+        assertEquals("Ana", repoAuth.buscarUsuarioPorId(id)!!.nome)
+        assertNull(repoAuth.buscarUsuarioPorId(id)!!.senhaHash)
+    }
+
+    @Test
+    fun `oauth mantem conflito para conta de email verificada`() {
+        val id = repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        repoAuth.marcarEmailVerificado(id)
+        val resultado = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-1", "ana@exemplo.com", true)
+        assertTrue(resultado is RepositorioAuth.ResultadoOAuth.EmailDeOutroProvedor)
+        assertEquals("email", resultado.providerExistente)
+        val usuario = repoAuth.buscarUsuarioPorId(id)!!
+        assertEquals("email", usuario.provider)
+        assertNull(usuario.providerId)
+        assertTrue(usuario.emailVerificado)
+        assertNotNull(usuario.senhaHash) // a senha continua valendo
+    }
+
+    @Test
+    fun `oauth nao converte conta pendente quando google nao verificou o email`() {
+        val id = repoAuth.criarUsuarioEmail("pendente@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val resultado = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-9", "pendente@exemplo.com", false)
+        assertTrue(resultado is RepositorioAuth.ResultadoOAuth.EmailNaoVerificado)
+        val usuario = repoAuth.buscarUsuarioPorId(id)!!
+        assertEquals("email", usuario.provider)
+        assertNull(usuario.providerId)
+        assertFalse(usuario.emailVerificado)
+        assertNotNull(usuario.senhaHash) // nada mudou na conta pendente
     }
 
     // ------------------------- Auth — isolamento por usuário -------------------------

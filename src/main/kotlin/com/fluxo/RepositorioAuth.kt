@@ -169,6 +169,9 @@ class RepositorioAuth(private val banco: Banco) {
      *   → conflito: nada é criado nem vinculado, nenhuma sessão.
      * - e-mail novo + `emailVerificado` → cria a conta (já verificada).
      * - e-mail novo + e-mail NÃO verificado pelo Google → nada é criado.
+     *
+     * Exceção: conta de e-mail NUNCA verificada + Google verificou o
+     * e-mail → a linha é CONVERTIDA em conta Google (ver abaixo).
      */
     sealed interface ResultadoOAuth {
         data class Ok(val usuarioId: Long, val criado: Boolean) : ResultadoOAuth
@@ -201,6 +204,24 @@ class RepositorioAuth(private val banco: Banco) {
         }
         val porEmail = buscarUsuarioPorEmail(normalizado)
         if (porEmail != null) {
+            // Conta de e-mail NUNCA verificada + Google verificou o e-mail:
+            // CONVERTE a linha em conta Google em vez de recusar. A conta
+            // pendente nunca foi — nem poderia ser — verificada sem o
+            // Resend (o código de verificação nunca é entregue), e o
+            // Google provou que quem está entrando é dono do endereço
+            // (email_verified=true): a conversão não entrega nada a quem
+            // já não seja dono do e-mail. A regra estrita CONTINUA para
+            // conta verificada: se o e-mail já foi verificado, o conflito
+            // permanece (abaixo). E se o Google não verificou o e-mail,
+            // nada é convertido nem criado.
+            if (porEmail.provider == "email" && !porEmail.emailVerificado) {
+                if (!emailVerificado) return@tx ResultadoOAuth.EmailNaoVerificado
+                converterContaPendenteEmGoogle(porEmail.id, provider, providerId)
+                if (nomeInformado != null && nomeInformado != porEmail.nome) {
+                    atualizarNome(porEmail.id, nomeInformado)
+                }
+                return@tx ResultadoOAuth.Ok(porEmail.id, false)
+            }
             // E-mail já cadastrado com outro provider (ou outro `sub`):
             // conflito — nada criado, nada vinculado.
             return@tx ResultadoOAuth.EmailDeOutroProvedor(porEmail.provider)
@@ -223,6 +244,23 @@ class RepositorioAuth(private val banco: Banco) {
             }
         }
         ResultadoOAuth.Ok(id, true)
+    }
+
+    /**
+     * Converte uma conta de e-mail pendente (nunca verificada) em conta
+     * OAuth: apaga a senha (a conta passa a entrar só pelo provedor) e
+     * marca o e-mail como verificado — o provedor já provou a posse do
+     * endereço. O id e os dados da conta (quadros, tarefas) são mantidos.
+     */
+    private fun converterContaPendenteEmGoogle(usuarioId: Long, provider: String, providerId: String) {
+        conn.prepareStatement(
+            "UPDATE usuarios SET provider = ?, provider_id = ?, email_verificado = 1, senha_hash = NULL WHERE id = ?"
+        ).use { stmt ->
+            stmt.setString(1, provider)
+            stmt.setString(2, providerId)
+            stmt.setLong(3, usuarioId)
+            stmt.executeUpdate()
+        }
     }
 
     /** Atualiza só o nome de exibição (o Google pode ter mudado o display name). */
