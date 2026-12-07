@@ -14,11 +14,14 @@ package com.fluxo
  *   `index.html` (não há scripts externos). O `unsafe-inline` é o
  *   preço de manter o frontend num arquivo só; sem ele, o app quebra.
  * - `style-src 'self' 'unsafe-inline'`: o CSS inline do `index.html`.
- * - `img-src 'self' https://images.unsplash.com`: só imagens da
- *   própria origem e do Unsplash — o fundo da tela de login e da
- *   inicial é a foto de bolhas `photo-1709595113743` do Unsplash, e o
- *   mármore das páginas legais (`photo-1611464763511`) vem do mesmo
- *   host. Nenhum outro host externo de imagem é permitido.
+ * - `img-src 'self' https://images.unsplash.com https://i.postimg.cc`:
+ *   só imagens da própria origem e desses dois hosts — o fundo da
+ *   tela de login e da inicial é a foto de bolhas hospedada no
+ *   Postimages (`i.postimg.cc/SKbXkJj8/153552-1-bgi3.jpg`, cópia da
+ *   foto `photo-1709595113743` do Unsplash; o link direto serve a
+ *   foto em 534×800) e o mármore das páginas legais
+ *   (`photo-1611464763511`) continua no Unsplash. Nenhum outro host
+ *   externo de imagem é permitido.
  * - `connect-src 'self'`: o frontend só chama a própria API.
  * - `font-src 'self'`: só a fonte do sistema, nenhuma webfont.
  * - `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
@@ -57,7 +60,7 @@ fun diretivasCsp(): String = listOf(
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' https://images.unsplash.com",
+    "img-src 'self' https://images.unsplash.com https://i.postimg.cc",
     "connect-src 'self'",
     "font-src 'self'",
     "object-src 'none'",

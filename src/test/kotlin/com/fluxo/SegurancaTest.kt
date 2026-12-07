@@ -39,13 +39,13 @@ class SegurancaTest {
     // ------------------------- 1. Headers de segurança -------------------------
 
     @Test
-    fun `csp tem todas as diretivas e so o Unsplash como host externo`() {
+    fun `csp tem todas as diretivas e so Unsplash e Postimages como hosts externos`() {
         val csp = diretivasCsp()
         for (diretiva in listOf(
             "default-src 'self'",
             "script-src 'self' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' https://images.unsplash.com",
+            "img-src 'self' https://images.unsplash.com https://i.postimg.cc",
             "connect-src 'self'",
             "font-src 'self'",
             "object-src 'none'",
@@ -55,11 +55,13 @@ class SegurancaTest {
         )) {
             assertTrue(csp.contains(diretiva), "falta: $diretiva")
         }
-        // Único host externo permitido: o Unsplash, só para as imagens
-        // de fundo (bolhas da tela de login/inicial e mármore das
-        // páginas legais). Nenhum outro host externo na CSP.
+        // Hosts externos permitidos, só para as imagens de fundo: o
+        // Unsplash (mármore das páginas legais) e o Postimages (foto
+        // de bolhas da tela de login/inicial). Nenhum outro host
+        // externo na CSP.
         assertTrue(csp.contains("https://images.unsplash.com"), "falta o Unsplash no img-src")
-        assertEquals(1, csp.split("https://").size - 1, "só um host https na CSP")
+        assertTrue(csp.contains("https://i.postimg.cc"), "falta o Postimages no img-src")
+        assertEquals(2, csp.split("https://").size - 1, "só dois hosts https na CSP")
         assertFalse(csp.contains("http://"), "nenhum host http sem TLS na CSP")
     }
 
