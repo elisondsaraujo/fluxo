@@ -14,14 +14,20 @@ package com.fluxo
  *   `index.html` (não há scripts externos). O `unsafe-inline` é o
  *   preço de manter o frontend num arquivo só; sem ele, o app quebra.
  * - `style-src 'self' 'unsafe-inline'`: o CSS inline do `index.html`.
- * - `img-src 'self' https://images.unsplash.com https://i.postimg.cc`:
- *   só imagens da própria origem e desses dois hosts — o fundo da
- *   tela de login e da inicial é a foto de bolhas hospedada no
- *   Postimages (`i.postimg.cc/SKbXkJj8/153552-1-bgi3.jpg`, cópia da
- *   foto `photo-1709595113743` do Unsplash; o link direto serve a
- *   foto em 534×800) e o mármore das páginas legais
- *   (`photo-1611464763511`) continua no Unsplash. Nenhum outro host
- *   externo de imagem é permitido.
+ * - `img-src 'self' data: https://images.unsplash.com https://i.postimg.cc`:
+ *   só imagens da própria origem, `data:` URIs e desses dois hosts. O
+ *   `data:` é obrigatório: o fundo da tela de login e da inicial é a
+ *   foto de bolhas embutida na página como `data:image/jpeg;base64`
+ *   (desde a main 499eb9d) e o navegador só pinta um `background-image`
+ *   em `data:` quando o esquema está listado no `img-src` — sem ele,
+ *   a foto é bloqueada pela CSP e só aparece o gradiente de fallback
+ *   (foi o que aconteceu em 2026-12-07/08: o HTML tinha a foto, byte
+  *   a byte certa, mas nenhum navegador a mostrava). `data:` no
+   *   `img-src` é de baixo risco: imagem não executa código. O mármore
+    *   das páginas legais (`photo-1611464763511`) continua no Unsplash;
+     *   o Postimages fica listado por compatibilidade (não é mais
+      *   referenciado desde o embutimento). Nenhum outro host externo de
+       *   imagem é permitido.
  * - `connect-src 'self'`: o frontend só chama a própria API.
  * - `font-src 'self'`: só a fonte do sistema, nenhuma webfont.
  * - `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
@@ -60,7 +66,7 @@ fun diretivasCsp(): String = listOf(
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' https://images.unsplash.com https://i.postimg.cc",
+    "img-src 'self' data: https://images.unsplash.com https://i.postimg.cc",
     "connect-src 'self'",
     "font-src 'self'",
     "object-src 'none'",
