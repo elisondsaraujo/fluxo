@@ -968,9 +968,6 @@
 <div class="alternador-visao" id="alternador-visao" role="group" aria-label="Visualização" hidden>
   <button type="button" id="btn-visao-kanban" title="Visualização Kanban" aria-label="Visualização Kanban"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
   <button type="button" id="btn-visao-lista" title="Visualização em lista" aria-label="Visualização em lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="18" r="1" fill="currentColor" stroke="none"/></svg></button>
-  <button type="button" id="btn-tela-cheia" title="Tela cheia" aria-label="Tela cheia">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
-  </button>
 </div>
 
 <!-- Modal: novo quadro -->
@@ -1939,14 +1936,6 @@ function alternarVisao(modo) {
   try { localStorage.setItem("fluxo-visao", modoVisao); } catch (e) { /* sem storage */ }
   atualizarAlternador();
   renderizarQuadro();
-}
-
-function alternarTelaCheia() {
-  if (document.fullscreenElement) {
-    document.exitFullscreen().catch(() => {});
-  } else {
-    document.documentElement.requestFullscreen().catch(() => toast("Tela cheia não disponível aqui.", true));
-  }
 }
 
 /* ------------------------- Notificações ------------------------- */
@@ -3036,7 +3025,6 @@ $("#btn-criacao-rapida").addEventListener("click", () => {
 
 $("#btn-visao-kanban").addEventListener("click", () => alternarVisao("kanban"));
 $("#btn-visao-lista").addEventListener("click", () => alternarVisao("lista"));
-$("#btn-tela-cheia").addEventListener("click", alternarTelaCheia);
 
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
