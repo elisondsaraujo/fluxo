@@ -39,13 +39,13 @@ class SegurancaTest {
     // ------------------------- 1. Headers de segurança -------------------------
 
     @Test
-    fun `csp tem todas as diretivas e so Unsplash e Postimages como hosts externos`() {
+    fun `csp tem todas as diretivas, data no img-src e so Unsplash e Postimages como hosts externos`() {
         val csp = diretivasCsp()
         for (diretiva in listOf(
             "default-src 'self'",
             "script-src 'self' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' https://images.unsplash.com https://i.postimg.cc",
+            "img-src 'self' data: https://images.unsplash.com https://i.postimg.cc",
             "connect-src 'self'",
             "font-src 'self'",
             "object-src 'none'",
@@ -55,9 +55,16 @@ class SegurancaTest {
         )) {
             assertTrue(csp.contains(diretiva), "falta: $diretiva")
         }
+        // `data:` no img-src é o que deixa o navegador pintar o fundo
+        // de bolhas embutido na página (data:image/jpeg;base64): sem
+        // ele a CSP bloqueia o background-image e só aparece o
+        // gradiente de fallback — e `data:` em img-src é de baixo
+        // risco, porque imagem não executa código.
+        assertTrue(csp.contains("img-src 'self' data:"), "falta o data: no img-src")
         // Hosts externos permitidos, só para as imagens de fundo: o
         // Unsplash (mármore das páginas legais) e o Postimages (foto
-        // de bolhas da tela de login/inicial). Nenhum outro host
+        // de bolhas da tela de login/inicial, hoje embutida — o host
+        // fica listado por compatibilidade). Nenhum outro host
         // externo na CSP.
         assertTrue(csp.contains("https://images.unsplash.com"), "falta o Unsplash no img-src")
         assertTrue(csp.contains("https://i.postimg.cc"), "falta o Postimages no img-src")
