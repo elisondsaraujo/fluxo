@@ -761,39 +761,6 @@
   }
   .btn-demo:hover { background: rgba(60, 35, 20, 0.72); }
   .btn-demo:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-  /* Barra de largura total no topo da coluna principal: o banner é o
-     primeiro filho de .principal (flex column) e o fluxo normal já o
-     coloca acima da navbar, com a largura da área de conteúdo. Não
-     usar position: fixed/sticky aqui e não voltar o banner para filho
-     de .app: como item flex em linha, ele esticava à altura total e o
-     conteúdo centralizava no meio da tela (defeito visto no teste ao
-     vivo do deploy antigo). align-self/width deixam a largura total
-     explícita, sem depender só do stretch do flex. */
-  .banner-demo {
-    flex-shrink: 0;
-    align-self: stretch;
-    width: 100%;
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
-    padding: 10px 16px;
-    background: rgba(60, 35, 20, 0.55);
-    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-    color: #fff; font-size: 13px; line-height: 1.4;
-  }
-  .banner-demo[hidden] { display: none; }
-  .banner-demo-texto { flex: 1; min-width: 200px; }
-  /* flex-wrap: os dois botões empilham em telas estreitas (a soma passa
-     de 360px e, sem a quebra, o "Sair da demonstração" era cortado
-     pelo overflow: hidden de .principal). */
-  .banner-demo-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-  .btn-demo-mini {
-    padding: 8px 14px; border-radius: 9999px; cursor: pointer;
-    font-size: 13px; font-weight: 700; color: #fff; white-space: nowrap;
-    background: rgba(255, 255, 255, 0.16);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-  }
-  .btn-demo-mini:hover { background: rgba(255, 255, 255, 0.28); }
   .app.modo-demonstracao #nav-config { display: none; }
   .app.modo-demonstracao label[for="campo-anexo"] { display: none; }
 
@@ -963,12 +930,6 @@
   </aside>
 
   <div class="principal">
-  <div class="banner-demo" id="banner-demo" hidden>
-    <span class="banner-demo-acoes">
-      <button type="button" class="btn-demo-mini" id="btn-restaurar-demo">Restaurar demonstração</button>
-      <button type="button" class="btn-demo-mini" id="btn-sair-demo">Sair da demonstração</button>
-    </span>
-  </div>
     <header class="navbar">
       <button type="button" class="btn-menu-lateral" id="btn-menu-lateral" aria-label="Abrir menu">☰</button>
       <div class="busca">
@@ -1560,8 +1521,6 @@ async function entrarDemonstracao() {
   modoDemonstracao = true;
   entrarNoApp({ nome: "Visitante", email: "demonstracao@fluxo.app" });
   document.querySelector(".app").classList.add("modo-demonstracao");
-  const banner = $("#banner-demo");
-  if (banner) banner.hidden = false;
   await carregarQuadrosDemo();
 }
 
@@ -1579,18 +1538,8 @@ function sairDemonstracao() {
   usuarioAtual = null;
   quadro = null; quadros = [];
   document.querySelector(".app").classList.remove("modo-demonstracao");
-  const banner = $("#banner-demo");
-  if (banner) banner.hidden = true;
   try { localStorage.removeItem("fluxo-quadro-atual"); } catch (e) { /* sem storage */ }
   mostrarLogin();
-}
-
-function restaurarDemonstracao() {
-  if (!modoDemonstracao) return;
-  demoEstado = demoEstadoInicial();
-  demoSalvar();
-  toast("Demonstração restaurada.");
-  carregarQuadrosDemo();
 }
 
 async function api(caminho, metodo = "GET", corpo) {
@@ -3450,8 +3399,6 @@ $("#fundo-sidebar").addEventListener("click", fecharSidebar);
 $("#btn-login-google").addEventListener("click", () => { location.href = "/api/auth/google"; });
 $("#btn-login-email").addEventListener("click", fazerLogin);
 $("#btn-ver-demonstracao").addEventListener("click", entrarDemonstracao);
-$("#btn-sair-demo").addEventListener("click", sairDemonstracao);
-$("#btn-restaurar-demo").addEventListener("click", restaurarDemonstracao);
 $("#login-email").addEventListener("keydown", (ev) => { if (ev.key === "Enter") fazerLogin(); });
 $("#login-senha").addEventListener("keydown", (ev) => { if (ev.key === "Enter") fazerLogin(); });
 $("#btn-ir-criar-conta").addEventListener("click", () => mostrarPainelLogin("criar-conta"));
