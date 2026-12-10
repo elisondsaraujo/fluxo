@@ -762,7 +762,7 @@
   .btn-demo:hover { background: rgba(60, 35, 20, 0.72); }
   .btn-demo:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
   .banner-demo {
-    position: sticky; top: 0; z-index: 60;
+    flex-shrink: 0;
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
     padding: 10px 16px;
     background: rgba(60, 35, 20, 0.55);
@@ -930,13 +930,6 @@
 </div>
 <div class="fundo-sidebar" id="fundo-sidebar"></div>
 <div class="app" hidden>
-  <div class="banner-demo" id="banner-demo" hidden>
-    <span class="banner-demo-texto"><strong>Modo demonstração</strong> — explore o quadro à vontade. Os dados ficam só no seu navegador e nada é salvo no servidor.</span>
-    <span class="banner-demo-acoes">
-      <button type="button" class="btn-demo-mini" id="btn-restaurar-demo">Restaurar demonstração</button>
-      <button type="button" class="btn-demo-mini" id="btn-sair-demo">Sair da demonstração</button>
-    </span>
-  </div>
 
   <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
     <div class="marca">
@@ -957,6 +950,13 @@
   </aside>
 
   <div class="principal">
+  <div class="banner-demo" id="banner-demo" hidden>
+    <span class="banner-demo-texto"><strong>Modo demonstração</strong> — explore o quadro à vontade. Os dados ficam só no seu navegador e nada é salvo no servidor.</span>
+    <span class="banner-demo-acoes">
+      <button type="button" class="btn-demo-mini" id="btn-restaurar-demo">Restaurar demonstração</button>
+      <button type="button" class="btn-demo-mini" id="btn-sair-demo">Sair da demonstração</button>
+    </span>
+  </div>
     <header class="navbar">
       <button type="button" class="btn-menu-lateral" id="btn-menu-lateral" aria-label="Abrir menu">☰</button>
       <div class="busca">
