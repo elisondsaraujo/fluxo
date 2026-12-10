@@ -417,8 +417,6 @@ async function entrarDemonstracao() {
   modoDemonstracao = true;
   entrarNoApp({ nome: "Visitante", email: "demonstracao@fluxo.app" });
   document.querySelector(".app").classList.add("modo-demonstracao");
-  const banner = $("#banner-demo");
-  if (banner) banner.hidden = false;
   await carregarQuadrosDemo();
 }
 
@@ -445,18 +443,8 @@ function sairDemonstracao() {
   usuarioAtual = null;
   quadro = null; quadros = [];
   document.querySelector(".app").classList.remove("modo-demonstracao");
-  const banner = $("#banner-demo");
-  if (banner) banner.hidden = true;
   try { localStorage.removeItem("fluxo-quadro-atual"); } catch (e) { /* sem storage */ }
   mostrarLogin();
-}
-
-function restaurarDemonstracao() {
-  if (!modoDemonstracao) return;
-  demoEstado = demoEstadoInicial();
-  demoSalvar();
-  toast("Demonstração restaurada.");
-  carregarQuadrosDemo();
 }
 
 async function api(caminho, metodo = "GET", corpo) {
@@ -2700,8 +2688,6 @@ $("#fundo-sidebar").addEventListener("click", fecharSidebar);
 $("#btn-login-google").addEventListener("click", () => { location.href = "/api/auth/google"; });
 $("#btn-login-email").addEventListener("click", fazerLogin);
 $("#btn-ver-demonstracao").addEventListener("click", entrarDemonstracao);
-$("#btn-sair-demo").addEventListener("click", sairDemonstracao);
-$("#btn-restaurar-demo").addEventListener("click", restaurarDemonstracao);
 $("#login-email").addEventListener("keydown", (ev) => { if (ev.key === "Enter") fazerLogin(); });
 $("#login-senha").addEventListener("keydown", (ev) => { if (ev.key === "Enter") fazerLogin(); });
 $("#btn-ir-criar-conta").addEventListener("click", () => mostrarPainelLogin("criar-conta"));
