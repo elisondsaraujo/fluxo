@@ -761,8 +761,18 @@
   }
   .btn-demo:hover { background: rgba(60, 35, 20, 0.72); }
   .btn-demo:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  /* Barra de largura total no topo da coluna principal: o banner é o
+     primeiro filho de .principal (flex column) e o fluxo normal já o
+     coloca acima da navbar, com a largura da área de conteúdo. Não
+     usar position: fixed/sticky aqui e não voltar o banner para filho
+     de .app: como item flex em linha, ele esticava à altura total e o
+     conteúdo centralizava no meio da tela (defeito visto no teste ao
+     vivo do deploy antigo). align-self/width deixam a largura total
+     explícita, sem depender só do stretch do flex. */
   .banner-demo {
     flex-shrink: 0;
+    align-self: stretch;
+    width: 100%;
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
     padding: 10px 16px;
     background: rgba(60, 35, 20, 0.55);
@@ -773,7 +783,10 @@
   }
   .banner-demo[hidden] { display: none; }
   .banner-demo-texto { flex: 1; min-width: 200px; }
-  .banner-demo-acoes { display: flex; gap: 8px; margin-left: auto; }
+  /* flex-wrap: os dois botões empilham em telas estreitas (a soma passa
+     de 360px e, sem a quebra, o "Sair da demonstração" era cortado
+     pelo overflow: hidden de .principal). */
+  .banner-demo-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
   .btn-demo-mini {
     padding: 8px 14px; border-radius: 9999px; cursor: pointer;
     font-size: 13px; font-weight: 700; color: #fff; white-space: nowrap;
