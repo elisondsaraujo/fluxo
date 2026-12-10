@@ -265,7 +265,7 @@
     background-color: var(--color-surface-dark);
     background-image: linear-gradient(color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent), color-mix(in srgb, var(--cor-quadro, transparent) 14%, transparent));
     -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid var(--borda-vidro); border-radius: 24px;
+    border: 1px solid var(--borda-vidro); border-radius: 999px; /* faixa do quadro em pílula */
     box-shadow: var(--sombra-painel);
   }
   .barra-quadro .spacer { flex: 1; }
@@ -523,7 +523,18 @@
   }
   .vazio h2, .busca-vazia h2, .painel-arquivados h2 { color: var(--color-text-primary); font-size: 22px; }
   .vazio p, .busca-vazia p, .painel-arquivados p { max-width: 460px; line-height: 1.5; }
-  .vazio-acoes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  /* Faixa de ações do estado vazio em pílula (mesmo vidro da busca) e
+     botão "Usar o modelo Consultório Médico" em pílula. As cores vêm
+     dos tokens do tema, legíveis no claro e no escuro. */
+  .vazio-acoes {
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+    background-color: var(--painel);
+    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--borda-vidro); border-radius: 999px;
+    box-shadow: var(--sombra-painel);
+    padding: 8px;
+  }
+  #btn-modelo-consultorio-vazio { border-radius: 999px; }
   .painel-arquivados { align-self: stretch; margin: 12px 16px auto; max-width: none; align-items: stretch; text-align: left; }
   .painel-arquivados h2, .painel-arquivados > p { text-align: center; align-self: center; }
   .arquivado-linha {
