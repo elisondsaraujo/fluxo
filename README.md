@@ -20,6 +20,10 @@ não como exercício de aula.
 > fizer login depois da migração. É um app de um usuário só — a
 > adoção acontece uma única vez, na primeira sessão criada.
 
+### Demonstração pública (sem login)
+
+Na tela de login há o botão **“Ver demonstração — entrar sem login”**: ele abre um quadro Consultório Médico de exemplo direto no navegador, sem conta, sem código e sem nenhuma API. Os dados da demonstração ficam só no navegador do visitante (localStorage `fluxo-demo-v1`) e nada é enviado ao servidor — o backend não muda nem é chamado em demonstração.
+
 ## Banco de dados: SQLite local ou Postgres na nuvem
 
 O Fluxo escolhe o banco pelo ambiente, sem mudar nada no código:

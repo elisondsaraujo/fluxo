@@ -747,6 +747,43 @@
   .login-voltar { background: none; border: none; color: var(--color-text-secondary); font-size: 13px; cursor: pointer; padding: 0; margin-top: 14px; }
   .login-voltar:hover { color: var(--color-text-primary); }
 
+  /* ---------- Modo demonstração (só frontend) ---------- */
+  /* O fundo do app não muda aqui: a demonstração usa o mesmo fundo
+     de bolhas/mármore laranja já embutido nesta página. */
+  .btn-demo {
+    width: 100%; margin-top: 4px; padding: 12px 16px;
+    border-radius: 9999px; cursor: pointer;
+    font-size: 15px; font-weight: 700; color: #fff;
+    background: rgba(60, 35, 20, 0.55);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+  .btn-demo:hover { background: rgba(60, 35, 20, 0.72); }
+  .btn-demo:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  .banner-demo {
+    position: sticky; top: 0; z-index: 60;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    padding: 10px 16px;
+    background: rgba(60, 35, 20, 0.55);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    color: #fff; font-size: 13px; line-height: 1.4;
+  }
+  .banner-demo[hidden] { display: none; }
+  .banner-demo-texto { flex: 1; min-width: 200px; }
+  .banner-demo-acoes { display: flex; gap: 8px; margin-left: auto; }
+  .btn-demo-mini {
+    padding: 8px 14px; border-radius: 9999px; cursor: pointer;
+    font-size: 13px; font-weight: 700; color: #fff; white-space: nowrap;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  .btn-demo-mini:hover { background: rgba(255, 255, 255, 0.28); }
+  .app.modo-demonstracao #nav-config { display: none; }
+  .app.modo-demonstracao label[for="campo-anexo"] { display: none; }
+
   @media (max-width: 1024px) {
     .sidebar {
       position: fixed; left: 0; top: 0; bottom: 0;
@@ -833,6 +870,9 @@
       <label for="login-senha">Senha</label>
       <input type="password" id="login-senha" autocomplete="current-password" placeholder="Sua senha">
       <button class="btn btn-primario" id="btn-login-email" type="button" style="width:100%; margin-top:16px;">Entrar</button>
+      <div class="login-divisor">ou explore sem conta</div>
+      <button class="btn btn-demo" id="btn-ver-demonstracao" type="button">Ver demonstração — entrar sem login</button>
+      <p class="login-aviso" style="text-align:center;">Sem conta, sem código. Os dados da demonstração ficam só no seu navegador.</p>
       <div class="login-links">
         <button type="button" id="btn-ir-criar-conta">Criar conta</button>
         <button type="button" id="btn-ir-esqueci-senha">Esqueci a senha</button>
@@ -890,6 +930,13 @@
 </div>
 <div class="fundo-sidebar" id="fundo-sidebar"></div>
 <div class="app" hidden>
+  <div class="banner-demo" id="banner-demo" hidden>
+    <span class="banner-demo-texto"><strong>Modo demonstração</strong> — explore o quadro à vontade. Os dados ficam só no seu navegador e nada é salvo no servidor.</span>
+    <span class="banner-demo-acoes">
+      <button type="button" class="btn-demo-mini" id="btn-restaurar-demo">Restaurar demonstração</button>
+      <button type="button" class="btn-demo-mini" id="btn-sair-demo">Sair da demonstração</button>
+    </span>
+  </div>
 
   <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
     <div class="marca">
@@ -1138,7 +1185,405 @@ let buscaTermo = "";
 // A sessão viaja no cookie HttpOnly `fluxo_sessao` (lote 3): o fetch
 // manda o cookie com `credentials: "include"` e NUNCA envia o header
 // de autenticação — o token não pode ser lido por JS.
+/* ------------------------- Modo demonstração -------------------------
+   Demonstração pública do Fluxo (portfólio): entra sem login, sem
+   código e sem nenhuma API paga. Os dados vivem só no navegador
+   (memória + localStorage["fluxo-demo-v1"]) e NENHUMA chamada a
+   /api/* acontece em demonstração — o backend não é tocado nem
+   chamado. O fundo da página não muda: é o mesmo fundo de
+   bolhas/mármore laranja já embutido neste arquivo. */
+const CHAVE_DEMO = "fluxo-demo-v1";
+let modoDemonstracao = false;
+let demoEstado = null;
+let demoProximoId = 1000;
+
+const DEMO_COLUNAS_CONSULTORIO = ["Agendado", "Triagem", "Em consulta", "Concluído", "Cancelado"];
+const DEMO_COLUNAS_BRANCO = ["A fazer", "Em andamento", "Concluído"];
+
+function demoId() { demoProximoId += 1; return demoProximoId; }
+
+function demoDataIso(diasDepois) {
+  const d = new Date();
+  d.setDate(d.getDate() + diasDepois);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function demoCartao(titulo, descricao, prioridade, diasPrazo, subtarefas, comentarios) {
+  const subs = (subtarefas || []).map((s) => ({ id: demoId(), titulo: s[0], concluida: !!s[1] }));
+  const coms = (comentarios || []).map((c, i) => ({ id: demoId(), texto: c, createdAt: Date.now() - (i + 1) * 3600000 }));
+  return {
+    id: demoId(), titulo, descricao, prioridade,
+    dataLimite: (diasPrazo === null || diasPrazo === undefined) ? null : demoDataIso(diasPrazo),
+    posicao: 0, createdAt: Date.now(),
+    subtarefasTotal: subs.length,
+    subtarefasConcluidas: subs.filter((s) => s.concluida).length,
+    subtarefas: subs, comentarios: coms, anexos: [],
+  };
+}
+
+function demoMontarColunas(nomes) {
+  return nomes.map((nome, i) => ({ id: demoId(), nome, posicao: i, cartoes: [] }));
+}
+
+function demoEstadoInicial() {
+  demoProximoId = 1000;
+  const colunas = demoMontarColunas(DEMO_COLUNAS_CONSULTORIO);
+  const porNome = {};
+  for (const c of colunas) porNome[c.nome] = c;
+  const por = (nomeColuna, cartao) => { cartao.posicao = porNome[nomeColuna].cartoes.length; porNome[nomeColuna].cartoes.push(cartao); };
+  por("Agendado", demoCartao("Maria Silva — Retorno cardiologia", "Retorno de 6 meses. Trazer exames de sangue e ECG.", "alta", 0, [["Confirmar convênio", true], ["Imprimir guia de retorno", false]], ["Paciente prefere atendimento pela manhã."]));
+  por("Agendado", demoCartao("João Pedro — Consulta de rotina", "Check-up anual. Atualizar a carteirinha de vacinação.", "media", 1, [["Separar prontuário", true]], []));
+  por("Triagem", demoCartao("Ana Souza — Triagem pré-consulta", "Aferir pressão e temperatura antes da consulta.", "media", 0, [["Aferir pressão", true], ["Registrar temperatura", true]], ["Chegou 15 minutos antes do horário."]));
+  por("Triagem", demoCartao("Carlos Lima — Exame de sangue", "Jejum de 12 horas confirmado pelo paciente.", "baixa", 2, [["Confirmar jejum", false]], []));
+  por("Em consulta", demoCartao("Fernanda Alves — Consulta pediátrica", "Acompanhante: mãe. Levar a caderneta de saúde.", "alta", 0, [["Medir peso e altura", false]], ["Primeira consulta no consultório."]));
+  por("Concluído", demoCartao("Roberto Dias — Retorno ortopedia", "Alta da fisioterapia. Retorno em 3 meses.", "baixa", null, [["Enviar resumo ao médico", true]], []));
+  por("Cancelado", demoCartao("Patrícia Gomes — Consulta cancelada", "Paciente remarcou para a próxima semana.", "baixa", null, [], ["Remarcar na agenda da próxima semana."]));
+  const quadro = { id: demoId(), nome: "Consultório Médico", cor: "#1d6b96", arquivado: false, createdAt: Date.now(), colunas };
+  return { quadros: [quadro] };
+}
+
+function demoClonar(o) { return JSON.parse(JSON.stringify(o)); }
+
+function demoSalvar() {
+  try { localStorage.setItem(CHAVE_DEMO, JSON.stringify(demoEstado)); } catch (e) { /* sem storage */ }
+}
+
+function demoEstadoValido(e) {
+  if (!e || !Array.isArray(e.quadros) || e.quadros.length === 0) return false;
+  for (const q of e.quadros) {
+    if (!Array.isArray(q.colunas)) return false;
+    for (const c of q.colunas) if (!Array.isArray(c.cartoes)) return false;
+  }
+  return true;
+}
+
+function demoSincronizarIds() {
+  let max = 1000;
+  const ver = (v) => { if (typeof v === "number" && v > max) max = v; };
+  for (const q of demoEstado.quadros) {
+    ver(q.id);
+    for (const col of q.colunas) {
+      ver(col.id);
+      for (const k of col.cartoes) {
+        ver(k.id);
+        for (const s of (k.subtarefas || [])) ver(s.id);
+        for (const c of (k.comentarios || [])) ver(c.id);
+      }
+    }
+  }
+  demoProximoId = max;
+}
+
+function demoCarregar() {
+  try {
+    const salvo = JSON.parse(localStorage.getItem(CHAVE_DEMO) || "null");
+    if (demoEstadoValido(salvo)) {
+      demoEstado = salvo;
+      demoSincronizarIds();
+      return demoEstado;
+    }
+  } catch (e) { /* estado inválido: recria */ }
+  demoEstado = demoEstadoInicial();
+  demoSalvar();
+  return demoEstado;
+}
+
+function demoResumoQuadro(q) {
+  let total = 0;
+  for (const col of q.colunas) total += col.cartoes.length;
+  return { id: q.id, nome: q.nome, cor: q.cor, arquivado: q.arquivado, totalCartoes: total };
+}
+
+function demoResumos(arquivados) {
+  return demoEstado.quadros.filter((q) => !!q.arquivado === !!arquivados).map(demoResumoQuadro);
+}
+
+function demoAcharQuadro(id) {
+  return demoEstado.quadros.find((q) => q.id === Number(id)) || null;
+}
+
+function demoAcharColuna(id) {
+  for (const q of demoEstado.quadros) {
+    const col = q.colunas.find((c) => c.id === Number(id));
+    if (col) return { quadro: q, coluna: col };
+  }
+  return null;
+}
+
+function demoAcharCartao(id) {
+  for (const q of demoEstado.quadros) {
+    for (const col of q.colunas) {
+      const cartao = col.cartoes.find((k) => k.id === Number(id));
+      if (cartao) return { quadro: q, coluna: col, cartao };
+    }
+  }
+  return null;
+}
+
+function demoAcharSubtarefa(id) {
+  for (const q of demoEstado.quadros) {
+    for (const col of q.colunas) {
+      for (const k of col.cartoes) {
+        const s = (k.subtarefas || []).find((x) => x.id === Number(id));
+        if (s) return { cartao: k, subtarefa: s };
+      }
+    }
+  }
+  return null;
+}
+
+function demoAcharComentario(id) {
+  for (const q of demoEstado.quadros) {
+    for (const col of q.colunas) {
+      for (const k of col.cartoes) {
+        const c = (k.comentarios || []).find((x) => x.id === Number(id));
+        if (c) return { cartao: k, comentario: c };
+      }
+    }
+  }
+  return null;
+}
+
+function demoRecalcularCartao(k) {
+  const subs = k.subtarefas || [];
+  k.subtarefasTotal = subs.length;
+  k.subtarefasConcluidas = subs.filter((s) => s.concluida).length;
+}
+
+function demoReordenar(lista) {
+  lista.forEach((item, i) => { item.posicao = i; });
+}
+
+function demoErroIndisponivel() {
+  throw new Error("Recurso indisponível na demonstração.");
+}
+
+/* Shim local: responde às mesmas rotas que o frontend já chama, com
+   os mesmos formatos de resposta — sem nenhum fetch ao servidor. */
+async function apiLocal(caminho, metodo = "GET", corpo) {
+  if (caminho.indexOf("/api/auth") === 0 || caminho.indexOf("/api/anexos") === 0 || caminho.indexOf("/anexos") !== -1) demoErroIndisponivel();
+  if (caminho === "/api/quadros" && metodo === "GET") return demoResumos(false).map(demoClonar);
+  if (caminho === "/api/quadros/arquivados" && metodo === "GET") return demoResumos(true).map(demoClonar);
+  if (caminho === "/api/quadros" && metodo === "POST") {
+    const nomes = (corpo && corpo.modelo === "consultorio") ? DEMO_COLUNAS_CONSULTORIO : DEMO_COLUNAS_BRANCO;
+    const q = { id: demoId(), nome: (corpo && corpo.nome) || "Novo quadro", cor: (corpo && corpo.cor) || "#1d6b96", arquivado: false, createdAt: Date.now(), colunas: demoMontarColunas(nomes) };
+    demoEstado.quadros.push(q);
+    demoSalvar();
+    return demoClonar(q);
+  }
+  let m = caminho.match(/^\/api\/quadros\/(\d+)$/);
+  if (m) {
+    const q = demoAcharQuadro(m[1]);
+    if (!q) throw new Error("Quadro não encontrado.");
+    if (metodo === "GET") return demoClonar(q);
+    if (metodo === "PUT") {
+      if (corpo && corpo.nome !== undefined) q.nome = corpo.nome;
+      if (corpo && corpo.cor !== undefined) q.cor = corpo.cor;
+      if (corpo && corpo.arquivado !== undefined) q.arquivado = !!corpo.arquivado;
+      demoSalvar();
+      return demoClonar(q);
+    }
+    if (metodo === "DELETE") {
+      demoEstado.quadros = demoEstado.quadros.filter((x) => x.id !== q.id);
+      demoSalvar();
+      return null;
+    }
+  }
+  m = caminho.match(/^\/api\/quadros\/(\d+)\/duplicar$/);
+  if (m && metodo === "POST") {
+    const origem = demoAcharQuadro(m[1]);
+    if (!origem) throw new Error("Quadro não encontrado.");
+    const copia = demoClonar(origem);
+    copia.id = demoId();
+    copia.nome = origem.nome + " (cópia)";
+    copia.arquivado = false;
+    copia.createdAt = Date.now();
+    for (const col of copia.colunas) {
+      col.id = demoId();
+      for (const k of col.cartoes) {
+        k.id = demoId();
+        for (const s of (k.subtarefas || [])) s.id = demoId();
+        for (const c of (k.comentarios || [])) c.id = demoId();
+      }
+    }
+    demoEstado.quadros.push(copia);
+    demoSalvar();
+    return demoClonar(copia);
+  }
+  m = caminho.match(/^\/api\/quadros\/(\d+)\/colunas$/);
+  if (m && metodo === "POST") {
+    const q = demoAcharQuadro(m[1]);
+    if (!q) throw new Error("Quadro não encontrado.");
+    const col = { id: demoId(), nome: (corpo && corpo.nome) || "Nova lista", posicao: q.colunas.length, cartoes: [] };
+    q.colunas.push(col);
+    demoSalvar();
+    return demoClonar(col);
+  }
+  m = caminho.match(/^\/api\/colunas\/(\d+)$/);
+  if (m) {
+    const achado = demoAcharColuna(m[1]);
+    if (!achado) throw new Error("Lista não encontrada.");
+    if (metodo === "PUT") {
+      if (corpo && corpo.nome !== undefined) achado.coluna.nome = corpo.nome;
+      if (corpo && corpo.posicao !== undefined) {
+        const lista = achado.quadro.colunas;
+        lista.splice(lista.indexOf(achado.coluna), 1);
+        lista.splice(Math.max(0, Math.min(lista.length, Number(corpo.posicao))), 0, achado.coluna);
+        demoReordenar(lista);
+      }
+      demoSalvar();
+      return demoClonar(achado.coluna);
+    }
+    if (metodo === "DELETE") {
+      achado.quadro.colunas = achado.quadro.colunas.filter((c) => c.id !== achado.coluna.id);
+      demoReordenar(achado.quadro.colunas);
+      demoSalvar();
+      return null;
+    }
+  }
+  m = caminho.match(/^\/api\/colunas\/(\d+)\/cartoes$/);
+  if (m && metodo === "POST") {
+    const achado = demoAcharColuna(m[1]);
+    if (!achado) throw new Error("Lista não encontrada.");
+    const cartao = demoCartao((corpo && corpo.titulo) || "Novo cartão", "", "media", null, [], []);
+    cartao.posicao = achado.coluna.cartoes.length;
+    achado.coluna.cartoes.push(cartao);
+    demoSalvar();
+    return demoClonar(cartao);
+  }
+  m = caminho.match(/^\/api\/cartoes\/(\d+)\/mover$/);
+  if (m && metodo === "PUT") {
+    const achado = demoAcharCartao(m[1]);
+    if (!achado) throw new Error("Cartão não encontrado.");
+    const destino = demoAcharColuna(corpo.colunaId);
+    if (!destino) throw new Error("Lista não encontrada.");
+    achado.coluna.cartoes = achado.coluna.cartoes.filter((k) => k.id !== achado.cartao.id);
+    demoReordenar(achado.coluna.cartoes);
+    destino.coluna.cartoes.splice(Math.max(0, Math.min(destino.coluna.cartoes.length, Number(corpo.posicao))), 0, achado.cartao);
+    demoReordenar(destino.coluna.cartoes);
+    demoSalvar();
+    return demoClonar(achado.cartao);
+  }
+  m = caminho.match(/^\/api\/cartoes\/(\d+)$/);
+  if (m) {
+    const achado = demoAcharCartao(m[1]);
+    if (!achado) throw new Error("Cartão não encontrado.");
+    if (metodo === "GET") return demoClonar(achado.cartao);
+    if (metodo === "PUT") {
+      const k = achado.cartao;
+      if (corpo && corpo.titulo !== undefined) k.titulo = corpo.titulo;
+      if (corpo && corpo.descricao !== undefined) k.descricao = corpo.descricao;
+      if (corpo && corpo.prioridade !== undefined) k.prioridade = corpo.prioridade;
+      if (corpo && corpo.removerDataLimite) k.dataLimite = null;
+      else if (corpo && corpo.dataLimite !== undefined) k.dataLimite = corpo.dataLimite;
+      demoSalvar();
+      return demoClonar(k);
+    }
+    if (metodo === "DELETE") {
+      achado.coluna.cartoes = achado.coluna.cartoes.filter((x) => x.id !== achado.cartao.id);
+      demoReordenar(achado.coluna.cartoes);
+      demoSalvar();
+      return null;
+    }
+  }
+  m = caminho.match(/^\/api\/cartoes\/(\d+)\/subtarefas$/);
+  if (m && metodo === "POST") {
+    const achado = demoAcharCartao(m[1]);
+    if (!achado) throw new Error("Cartão não encontrado.");
+    const s = { id: demoId(), titulo: (corpo && corpo.titulo) || "", concluida: false };
+    achado.cartao.subtarefas = achado.cartao.subtarefas || [];
+    achado.cartao.subtarefas.push(s);
+    demoRecalcularCartao(achado.cartao);
+    demoSalvar();
+    return demoClonar(s);
+  }
+  m = caminho.match(/^\/api\/subtarefas\/(\d+)\/alternar$/);
+  if (m && metodo === "PUT") {
+    const achado = demoAcharSubtarefa(m[1]);
+    if (!achado) throw new Error("Subtarefa não encontrada.");
+    achado.subtarefa.concluida = !achado.subtarefa.concluida;
+    demoRecalcularCartao(achado.cartao);
+    demoSalvar();
+    return demoClonar(achado.subtarefa);
+  }
+  m = caminho.match(/^\/api\/subtarefas\/(\d+)$/);
+  if (m) {
+    const achado = demoAcharSubtarefa(m[1]);
+    if (!achado) throw new Error("Subtarefa não encontrada.");
+    if (metodo === "PUT") {
+      if (corpo && corpo.titulo !== undefined) achado.subtarefa.titulo = corpo.titulo;
+      demoSalvar();
+      return demoClonar(achado.subtarefa);
+    }
+    if (metodo === "DELETE") {
+      achado.cartao.subtarefas = achado.cartao.subtarefas.filter((x) => x.id !== achado.subtarefa.id);
+      demoRecalcularCartao(achado.cartao);
+      demoSalvar();
+      return null;
+    }
+  }
+  m = caminho.match(/^\/api\/cartoes\/(\d+)\/comentarios$/);
+  if (m && metodo === "POST") {
+    const achado = demoAcharCartao(m[1]);
+    if (!achado) throw new Error("Cartão não encontrado.");
+    const c = { id: demoId(), texto: (corpo && corpo.texto) || "", createdAt: Date.now() };
+    achado.cartao.comentarios = achado.cartao.comentarios || [];
+    achado.cartao.comentarios.push(c);
+    demoSalvar();
+    return demoClonar(c);
+  }
+  m = caminho.match(/^\/api\/comentarios\/(\d+)$/);
+  if (m && metodo === "DELETE") {
+    const achado = demoAcharComentario(m[1]);
+    if (!achado) throw new Error("Comentário não encontrado.");
+    achado.cartao.comentarios = achado.cartao.comentarios.filter((x) => x.id !== achado.comentario.id);
+    demoSalvar();
+    return null;
+  }
+  demoErroIndisponivel();
+}
+
+async function entrarDemonstracao() {
+  demoEstado = demoCarregar();
+  modoDemonstracao = true;
+  entrarNoApp({ nome: "Visitante", email: "demonstracao@fluxo.app" });
+  document.querySelector(".app").classList.add("modo-demonstracao");
+  const banner = $("#banner-demo");
+  if (banner) banner.hidden = false;
+  await carregarQuadrosDemo();
+}
+
+async function carregarQuadrosDemo() {
+  quadros = demoResumos(false).map(demoClonar);
+  renderizarSeletor();
+  const alvo = quadros[0];
+  if (alvo) await abrirQuadro(alvo.id);
+  else mostrarVazio();
+  atualizarSino();
+}
+
+function sairDemonstracao() {
+  modoDemonstracao = false;
+  usuarioAtual = null;
+  quadro = null; quadros = [];
+  document.querySelector(".app").classList.remove("modo-demonstracao");
+  const banner = $("#banner-demo");
+  if (banner) banner.hidden = true;
+  try { localStorage.removeItem("fluxo-quadro-atual"); } catch (e) { /* sem storage */ }
+  mostrarLogin();
+}
+
+function restaurarDemonstracao() {
+  if (!modoDemonstracao) return;
+  demoEstado = demoEstadoInicial();
+  demoSalvar();
+  toast("Demonstração restaurada.");
+  carregarQuadrosDemo();
+}
+
 async function api(caminho, metodo = "GET", corpo) {
+  // Em demonstração, nada vai ao servidor: o shim local responde tudo.
+  if (modoDemonstracao) return apiLocal(caminho, metodo, corpo);
   const res = await fetch(caminho, {
     method: metodo,
     headers: { "Content-Type": "application/json" },
@@ -1171,6 +1616,7 @@ let emailEmVerificacao = "";
     O login/verificar devolvem a sessão em cookie HttpOnly — o fetch
     precisa de `credentials: "include"` para aceitar o Set-Cookie. */
 async function apiAuth(caminho, metodo = "POST", corpo) {
+  if (modoDemonstracao) throw new Error("Recurso indisponível na demonstração.");
   const res = await fetch(caminho, {
     method: metodo,
     headers: { "Content-Type": "application/json" },
@@ -1337,6 +1783,7 @@ async function redefinirSenha() {
 }
 
 async function sair() {
+  if (modoDemonstracao) { sairDemonstracao(); return; }
   try { await api("/api/auth/logout", "POST", {}); } catch (e) { /* sai mesmo assim */ }
   usuarioAtual = null;
   quadro = null; quadros = [];
@@ -2767,6 +3214,7 @@ function renderizarAnexos() {
 
 async function enviarAnexo(arquivo) {
   if (!cartaoAberto || !arquivo) return;
+  if (modoDemonstracao) { toast("Anexos indisponíveis na demonstração.", true); return; }
   const form = new FormData();
   form.append("arquivo", arquivo);
   try {
@@ -2860,6 +3308,7 @@ async function copiarLink() {
 /* ------------------------- Configurações ------------------------- */
 
 async function abrirModalConfig() {
+  if (modoDemonstracao) { toast("As configurações da conta não estão disponíveis na demonstração.", true); return; }
   try {
     const ativos = await api("/api/quadros");
     const arquivados = await api("/api/quadros/arquivados");
@@ -2988,6 +3437,9 @@ $("#fundo-sidebar").addEventListener("click", fecharSidebar);
 
 $("#btn-login-google").addEventListener("click", () => { location.href = "/api/auth/google"; });
 $("#btn-login-email").addEventListener("click", fazerLogin);
+$("#btn-ver-demonstracao").addEventListener("click", entrarDemonstracao);
+$("#btn-sair-demo").addEventListener("click", sairDemonstracao);
+$("#btn-restaurar-demo").addEventListener("click", restaurarDemonstracao);
 $("#login-email").addEventListener("keydown", (ev) => { if (ev.key === "Enter") fazerLogin(); });
 $("#login-senha").addEventListener("keydown", (ev) => { if (ev.key === "Enter") fazerLogin(); });
 $("#btn-ir-criar-conta").addEventListener("click", () => mostrarPainelLogin("criar-conta"));
