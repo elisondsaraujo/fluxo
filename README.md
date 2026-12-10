@@ -211,8 +211,8 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
 - **Visualizações:** Kanban ou lista (mesmos dados; na lista, título,
   prioridade e prazo), alternância no canto inferior direito, junto
   com o botão de tela cheia.
-- **Interface:** fundo marmorizado laranja, painéis em vidro escuro
-  (tema escuro, padrão) ou vidro claro (tema claro), colunas com
+- **Interface:** fundo marmorizado laranja, painéis em vidro claro
+  (tema claro, padrão) ou vidro escuro (tema escuro), colunas com
   contador de cartões, cartões claros com etiquetas de prioridade
   (alta, média, baixa), estados vazios, toasts de confirmação/erro
   com fechamento manual, responsiva (sidebar recolhível no celular).

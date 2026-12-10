@@ -58,6 +58,7 @@ function demoCartao(titulo, descricao, prioridade, diasPrazo, subtarefas, coment
     posicao: 0, createdAt: Date.now(),
     subtarefasTotal: subs.length,
     subtarefasConcluidas: subs.filter((s) => s.concluida).length,
+    sinalizado: false, concluido: false, arquivado: false,
     subtarefas: subs, comentarios: coms, anexos: [],
   };
 }
@@ -131,7 +132,8 @@ function demoCarregar() {
 
 function demoResumoQuadro(q) {
   let total = 0;
-  for (const col of q.colunas) total += col.cartoes.length;
+  // Igual ao backend: só cartões não arquivados entram no total.
+  for (const col of q.colunas) total += col.cartoes.filter((k) => !k.arquivado).length;
   return { id: q.id, nome: q.nome, cor: q.cor, arquivado: q.arquivado, totalCartoes: total };
 }
 
@@ -216,7 +218,12 @@ async function apiLocal(caminho, metodo = "GET", corpo) {
   if (m) {
     const q = demoAcharQuadro(m[1]);
     if (!q) throw new Error("Quadro não encontrado.");
-    if (metodo === "GET") return demoClonar(q);
+    if (metodo === "GET") {
+      // Igual ao backend: cartões arquivados não aparecem no quadro.
+      const copia = demoClonar(q);
+      for (const col of copia.colunas) col.cartoes = col.cartoes.filter((k) => !k.arquivado);
+      return copia;
+    }
     if (metodo === "PUT") {
       if (corpo && corpo.nome !== undefined) q.nome = corpo.nome;
       if (corpo && corpo.cor !== undefined) q.cor = corpo.cor;
@@ -381,6 +388,27 @@ async function apiLocal(caminho, metodo = "GET", corpo) {
     demoSalvar();
     return null;
   }
+  // Cartões arquivados do quadro (Fase 1, migração v8).
+  m = caminho.match(/^\/api\/quadros\/(\d+)\/cartoes-arquivados$/);
+  if (m && metodo === "GET") {
+    const q = demoAcharQuadro(m[1]);
+    if (!q) throw new Error("Quadro não encontrado.");
+    const lista = [];
+    for (const col of q.colunas) for (const k of col.cartoes) if (k.arquivado) lista.push(demoClonar(k));
+    return lista;
+  }
+  // Estado do cartão (Fase 1, migração v8): sinalizar, concluir, arquivar.
+  m = caminho.match(/^\/api\/cartoes\/(\d+)\/estado$/);
+  if (m && metodo === "PUT") {
+    const achado = demoAcharCartao(m[1]);
+    if (!achado) throw new Error("Cartão não encontrado.");
+    const k = achado.cartao;
+    if (corpo && corpo.sinalizado !== undefined) k.sinalizado = !!corpo.sinalizado;
+    if (corpo && corpo.concluido !== undefined) k.concluido = !!corpo.concluido;
+    if (corpo && corpo.arquivado !== undefined) k.arquivado = !!corpo.arquivado;
+    demoSalvar();
+    return demoClonar(k);
+  }
   demoErroIndisponivel();
 }
 
@@ -398,8 +426,17 @@ async function carregarQuadrosDemo() {
   quadros = demoResumos(false).map(demoClonar);
   renderizarSeletor();
   const alvo = quadros[0];
-  if (alvo) await abrirQuadro(alvo.id);
-  else mostrarVazio();
+  if (alvo) {
+    await abrirQuadro(alvo.id);
+    // Link direto de cartão (?quadro=X&cartao=Y): abre o detalhe do
+    // cartão depois de abrir o quadro — é o link que "Copiar link"
+    // do menu do cartão gera.
+    const cartaoParam = new URLSearchParams(location.search).get("cartao");
+    if (cartaoParam && quadro) {
+      const existe = quadro.colunas.some((c) => c.cartoes.some((k) => String(k.id) === cartaoParam));
+      if (existe) abrirModalCartao(Number(cartaoParam));
+    }
+  } else mostrarVazio();
   atualizarSino();
 }
 
@@ -732,8 +769,17 @@ async function carregarQuadros() {
   const alvo = quadros.find((q) => String(q.id) === param)
     || quadros.find((q) => String(q.id) === salvo)
     || quadros[0];
-  if (alvo) await abrirQuadro(alvo.id);
-  else mostrarVazio();
+  if (alvo) {
+    await abrirQuadro(alvo.id);
+    // Link direto de cartão (?quadro=X&cartao=Y): abre o detalhe do
+    // cartão depois de abrir o quadro — é o link que "Copiar link"
+    // do menu do cartão gera.
+    const cartaoParam = new URLSearchParams(location.search).get("cartao");
+    if (cartaoParam && quadro) {
+      const existe = quadro.colunas.some((c) => c.cartoes.some((k) => String(k.id) === cartaoParam));
+      if (existe) abrirModalCartao(Number(cartaoParam));
+    }
+  } else mostrarVazio();
   atualizarSino();
 }
 
@@ -1201,7 +1247,7 @@ function criarColunaEl(coluna, cartoes) {
 
 function criarCartaoEl(cartao) {
   const el = document.createElement("article");
-  el.className = "cartao";
+  el.className = "cartao" + (cartao.concluido ? " concluido" : "");
   el.draggable = !buscaTermo;
   el.dataset.cartaoId = cartao.id;
 
@@ -1209,6 +1255,18 @@ function criarCartaoEl(cartao) {
   et.className = "etiqueta " + cartao.prioridade;
   et.textContent = PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade;
   el.appendChild(et);
+  if (cartao.sinalizado) {
+    const flag = document.createElement("span");
+    flag.className = "cartao-sinalizado";
+    flag.textContent = "⚑ Sinalizado";
+    el.appendChild(flag);
+  }
+  if (cartao.concluido) {
+    const ok = document.createElement("span");
+    ok.className = "cartao-concluido";
+    ok.textContent = "✓ Concluído";
+    el.appendChild(ok);
+  }
   const topo = document.createElement("div");
   topo.className = "cartao-topo";
   const titulo = document.createElement("div");
@@ -1294,7 +1352,7 @@ function renderizarLista() {
     for (const cartao of visiveis) {
       const linha = document.createElement("button");
       linha.type = "button";
-      linha.className = "lista-linha";
+      linha.className = "lista-linha" + (cartao.concluido ? " concluido" : "");
       const et = document.createElement("span");
       et.className = "etiqueta " + cartao.prioridade;
       et.textContent = PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade;
@@ -1303,6 +1361,18 @@ function renderizarLista() {
       titulo.className = "titulo";
       titulo.textContent = cartao.titulo;
       linha.appendChild(titulo);
+      if (cartao.sinalizado) {
+        const flag = document.createElement("span");
+        flag.className = "cartao-sinalizado";
+        flag.textContent = "⚑";
+        linha.appendChild(flag);
+      }
+      if (cartao.concluido) {
+        const ok = document.createElement("span");
+        ok.className = "cartao-concluido";
+        ok.textContent = "✓";
+        linha.appendChild(ok);
+      }
       if (cartao.dataLimite) {
         const p = document.createElement("span");
         p.className = classePrazo(cartao.dataLimite);
@@ -1610,24 +1680,73 @@ function abrirMenuColuna(ev, coluna) {
   menuAberto = menu;
 }
 
+/* ------------------------- Menu do cartão (Kan Do) -------------------------
+   Menu completo: sinalizar, concluir, arquivar, copiar link e
+   prioridade — tudo chama a API de verdade (PUT /api/cartoes/{id}/estado
+   ou PUT /api/cartoes/{id}); nada aqui é decorativo. Na demonstração
+   o mesmo caminho passa pelo apiLocal, sem nenhuma chamada /api/*. */
+
+async function alterarEstadoCartao(cartao, patch, msg) {
+  try {
+    await api("/api/cartoes/" + cartao.id + "/estado", "PUT", patch);
+    toast(msg);
+    if (quadro) await abrirQuadro(quadro.id);
+    atualizarSino();
+  } catch (e) { erroApi(e); }
+}
+
+async function copiarLinkCartao(cartao) {
+  if (!quadro) return;
+  const link = location.origin + location.pathname + "?quadro=" + quadro.id + "&cartao=" + cartao.id;
+  try {
+    await navigator.clipboard.writeText(link);
+    toast("Link do cartão copiado.");
+  } catch (e) {
+    // Sem clipboard API (ex.: contexto sem HTTPS): mostra o link para
+    // copiar manualmente.
+    window.prompt("Copie o link do cartão:", link);
+  }
+}
+
 function abrirMenuCartao(ev, cartao) {
   ev.stopPropagation();
   fecharMenu();
   const menu = document.createElement("div");
   menu.className = "menu";
 
-  const abrir = document.createElement("button");
-  abrir.type = "button";
-  abrir.textContent = "Abrir detalhes";
-  abrir.addEventListener("click", () => { fecharMenu(); abrirModalCartao(cartao.id); });
-  menu.appendChild(abrir);
+  const item = (texto, aoClicar, classe) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = texto;
+    if (classe) b.className = classe;
+    b.addEventListener("click", () => { fecharMenu(); aoClicar(); });
+    menu.appendChild(b);
+    return b;
+  };
 
-  const excluir = document.createElement("button");
-  excluir.type = "button";
-  excluir.className = "perigo";
-  excluir.textContent = "Excluir cartão";
-  excluir.addEventListener("click", async () => {
-    fecharMenu();
+  item("Abrir detalhes", () => abrirModalCartao(cartao.id));
+  item(cartao.sinalizado ? "✓ Sinalizado — remover sinalização" : "⚑ Sinalizar cartão",
+    () => alterarEstadoCartao(cartao, { sinalizado: !cartao.sinalizado }, cartao.sinalizado ? "Sinalização removida." : "Cartão sinalizado."));
+  item(cartao.concluido ? "✓ Concluído — desmarcar" : "✓ Marcar como concluído",
+    () => alterarEstadoCartao(cartao, { concluido: !cartao.concluido }, cartao.concluido ? "Cartão desmarcado como concluído." : "Cartão marcado como concluído."));
+  item("Copiar link", () => copiarLinkCartao(cartao));
+
+  const rotulo = document.createElement("div");
+  rotulo.className = "rotulo";
+  rotulo.textContent = "Prioridade";
+  menu.appendChild(rotulo);
+  for (const p of ["alta", "media", "baixa"]) {
+    item((cartao.prioridade === p ? "✓ " : "") + PRIORIDADE_LABEL[p], async () => {
+      try {
+        await api("/api/cartoes/" + cartao.id, "PUT", { prioridade: p });
+        toast("Prioridade alterada para " + PRIORIDADE_LABEL[p].toLowerCase() + ".");
+        if (quadro) await abrirQuadro(quadro.id);
+      } catch (e) { erroApi(e); }
+    });
+  }
+
+  item("Arquivar cartão", () => alterarEstadoCartao(cartao, { arquivado: true }, "Cartão arquivado. Veja em Mais → Cartões arquivados."));
+  item("Excluir cartão", async () => {
     if (!confirm('Excluir o cartão "' + cartao.titulo + '"?')) return;
     try {
       await api("/api/cartoes/" + cartao.id, "DELETE");
@@ -1635,8 +1754,7 @@ function abrirMenuCartao(ev, cartao) {
       await abrirQuadro(quadro.id);
       atualizarSino();
     } catch (e) { erroApi(e); }
-  });
-  menu.appendChild(excluir);
+  }, "perigo");
 
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
@@ -1705,6 +1823,12 @@ function abrirMenuMais(ev) {
   duplicar.addEventListener("click", async () => { fecharMenu(); await duplicarQuadroAtual(); });
   menu.appendChild(duplicar);
 
+  const arquivados = document.createElement("button");
+  arquivados.type = "button";
+  arquivados.textContent = "Cartões arquivados";
+  arquivados.addEventListener("click", async () => { fecharMenu(); await abrirModalCartoesArquivados(); });
+  menu.appendChild(arquivados);
+
   const excluir = document.createElement("button");
   excluir.type = "button";
   excluir.id = "btn-excluir-quadro";
@@ -1727,6 +1851,78 @@ function abrirMenuMais(ev) {
   menu.style.left = Math.max(8, Math.min(r.right - 200, window.innerWidth - 216)) + "px";
   limitarTopoMenu(menu, r);
   menuAberto = menu;
+}
+
+/* ------------------------- Cartões arquivados -------------------------
+   Modal com os cartões arquivados do quadro aberto (GET
+   /api/quadros/{id}/cartoes-arquivados, migração v8): restaurar volta
+   o cartão ao quadro (PUT /estado {arquivado:false}); excluir apaga
+   de vez. Na demonstração passa pelo apiLocal, sem chamada /api/*. */
+
+async function abrirModalCartoesArquivados() {
+  if (!quadro) return;
+  $("#modal-cartoes-arquivados").classList.add("aberto");
+  await renderizarCartoesArquivados();
+}
+
+function fecharModalCartoesArquivados() {
+  $("#modal-cartoes-arquivados").classList.remove("aberto");
+}
+
+async function renderizarCartoesArquivados() {
+  const el = $("#lista-cartoes-arquivados");
+  el.innerHTML = "";
+  let lista;
+  try {
+    lista = await api("/api/quadros/" + quadro.id + "/cartoes-arquivados");
+  } catch (e) { erroApi(e); return; }
+  if (lista.length === 0) {
+    const vazio = document.createElement("p");
+    vazio.className = "detalhe-vazio";
+    vazio.textContent = "Nenhum cartão arquivado neste quadro.";
+    el.appendChild(vazio);
+    return;
+  }
+  for (const cartao of lista) {
+    const linha = document.createElement("div");
+    linha.className = "arquivado-cartao-linha";
+    const et = document.createElement("span");
+    et.className = "etiqueta " + cartao.prioridade;
+    et.textContent = PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade;
+    linha.appendChild(et);
+    const nome = document.createElement("span");
+    nome.className = "nome";
+    nome.textContent = cartao.titulo;
+    linha.appendChild(nome);
+    const btnRestaurar = document.createElement("button");
+    btnRestaurar.type = "button";
+    btnRestaurar.className = "btn btn-neutro";
+    btnRestaurar.textContent = "Restaurar";
+    btnRestaurar.addEventListener("click", async () => {
+      try {
+        await api("/api/cartoes/" + cartao.id + "/estado", "PUT", { arquivado: false });
+        toast("Cartão restaurado.");
+        await renderizarCartoesArquivados();
+        await abrirQuadro(quadro.id);
+      } catch (e) { erroApi(e); }
+    });
+    linha.appendChild(btnRestaurar);
+    const btnExcluir = document.createElement("button");
+    btnExcluir.type = "button";
+    btnExcluir.className = "btn btn-perigo";
+    btnExcluir.textContent = "Excluir";
+    btnExcluir.addEventListener("click", async () => {
+      if (!confirm('Excluir definitivamente o cartão "' + cartao.titulo + '"?')) return;
+      try {
+        await api("/api/cartoes/" + cartao.id, "DELETE");
+        toast("Cartão excluído definitivamente.");
+        await renderizarCartoesArquivados();
+        await abrirQuadro(quadro.id);
+      } catch (e) { erroApi(e); }
+    });
+    linha.appendChild(btnExcluir);
+    el.appendChild(linha);
+  }
 }
 
 document.addEventListener("click", (ev) => {
@@ -1862,6 +2058,71 @@ async function onSoltar(ev) {
   } catch (e) { erroApi(e); await abrirQuadro(quadro.id); }
 }
 
+/* ------------------------- Markdown da descrição -------------------------
+   Subconjunto seguro, sem biblioteca externa: o texto é escapado
+   primeiro e só depois vira HTML — nenhuma tag digitada pelo usuário
+   chega ao DOM como HTML. Suporta títulos (#, ##, ###), **negrito**,
+   *itálico*, `código`, links [texto](url) e listas com - ou *. */
+
+function escaparHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function markdownInline(texto) {
+  let html = escaparHtml(texto);
+  html = html.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  return html;
+}
+
+function renderizarMarkdown(texto) {
+  const linhas = (texto || "").replace(/\r\n/g, "\n").split("\n");
+  let html = "";
+  let listaAberta = false;
+  const fecharLista = () => { if (listaAberta) { html += "</ul>"; listaAberta = false; } };
+  for (const linha of linhas) {
+    const item = linha.match(/^[-*]\s+(.+)$/);
+    if (item) {
+      if (!listaAberta) { html += "<ul>"; listaAberta = true; }
+      html += "<li>" + markdownInline(item[1]) + "</li>";
+      continue;
+    }
+    fecharLista();
+    const titulo = linha.match(/^(#{1,3})\s+(.+)$/);
+    if (titulo) {
+      const nivel = titulo[1].length;
+      html += "<h" + nivel + ">" + markdownInline(titulo[2]) + "</h" + nivel + ">";
+      continue;
+    }
+    if (linha.trim() === "") continue;
+    html += "<p>" + markdownInline(linha) + "</p>";
+  }
+  fecharLista();
+  return html || "<p class=\"descricao-vazia\">Sem descrição.</p>";
+}
+
+let descricaoPrevia = false; // modal do cartão: editando ou visualizando
+
+function alternarPreviaDescricao() {
+  if (!cartaoAberto) return;
+  descricaoPrevia = !descricaoPrevia;
+  const campo = $("#campo-descricao");
+  const previa = $("#descricao-preview");
+  const btn = $("#btn-alternar-descricao");
+  if (descricaoPrevia) {
+    previa.innerHTML = renderizarMarkdown(campo.value);
+    campo.hidden = true;
+    previa.hidden = false;
+    btn.textContent = "Editar descrição";
+  } else {
+    campo.hidden = false;
+    previa.hidden = true;
+    btn.textContent = "Visualizar descrição";
+  }
+}
+
 /* ------------------------- Modal do cartão ------------------------- */
 
 async function abrirModalCartao(cartaoId) {
@@ -1871,6 +2132,12 @@ async function abrirModalCartao(cartaoId) {
     $("#modal-cartao-titulo").textContent = "Editar cartão";
     $("#campo-titulo").value = cartao.titulo;
     $("#campo-descricao").value = cartao.descricao || "";
+    // A prévia Markdown sempre volta para o modo de edição ao abrir.
+    descricaoPrevia = false;
+    $("#campo-descricao").hidden = false;
+    $("#descricao-preview").hidden = true;
+    $("#descricao-preview").innerHTML = "";
+    $("#btn-alternar-descricao").textContent = "Visualizar descrição";
     $("#campo-prioridade").value = cartao.prioridade;
     $("#campo-prazo").value = cartao.dataLimite || "";
     const sel = $("#campo-coluna");
@@ -2250,6 +2517,20 @@ async function criarQuadro() {
 
 /* ------------------------- Compartilhar ------------------------- */
 
+/* Primeira experiência guiada: conta real sem nenhum quadro vê a
+   tela vazia com a opção de criar o quadro modelo Consultório
+   Médico em um clique — o app depois do login não é só uma tela
+   vazia. Usa a mesma API de criação de quadro (POST /api/quadros
+   com modelo "consultorio"). */
+async function criarQuadroModelo() {
+  try {
+    const novo = await api("/api/quadros", "POST", { nome: "Consultório Médico", modelo: "consultorio", cor: CORES_QUADRO[0] });
+    toast("Quadro modelo criado.");
+    await carregarQuadros();
+    await abrirQuadro(novo.id);
+  } catch (e) { erroApi(e); }
+}
+
 function abrirModalCompartilhar() {
   if (!quadro) return;
   $("#link-compartilhar").value = location.origin + location.pathname + "?quadro=" + quadro.id;
@@ -2340,6 +2621,7 @@ seletorEl.addEventListener("change", () => {
   abrirQuadro(Number(seletorEl.value));
 });
 $("#btn-novo-quadro-vazio").addEventListener("click", abrirModalNovoQuadro);
+$("#btn-modelo-consultorio-vazio").addEventListener("click", criarQuadroModelo);
 $("#btn-cancelar-novo-quadro").addEventListener("click", fecharModalNovoQuadro);
 $("#btn-criar-quadro").addEventListener("click", criarQuadro);
 $("#novo-nome").addEventListener("keydown", (ev) => { if (ev.key === "Enter") criarQuadro(); });
@@ -2368,6 +2650,9 @@ $("#input-cor").addEventListener("change", async (ev) => {
   await mudarCorQuadro(cor);
 });
 $("#btn-fechar-cartao").addEventListener("click", fecharModalCartao);
+$("#btn-alternar-descricao").addEventListener("click", alternarPreviaDescricao);
+$("#btn-fechar-cartoes-arquivados").addEventListener("click", fecharModalCartoesArquivados);
+$("#modal-cartoes-arquivados").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalCartoesArquivados(); });
 $("#btn-salvar-cartao").addEventListener("click", salvarModalCartao);
 $("#btn-excluir-cartao").addEventListener("click", excluirModalCartao);
 $("#modal-cartao").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) fecharModalCartao(); });

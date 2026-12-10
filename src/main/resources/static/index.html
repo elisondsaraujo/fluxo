@@ -169,7 +169,10 @@
     <div class="vazio" id="vazio" hidden>
       <h2>Nenhum quadro ainda</h2>
       <p>Crie seu primeiro quadro e organize o trabalho em colunas e cartões. Escolha o quadro em branco ou o modelo de consultório médico — sem cartões de exemplo, só o seu trabalho de verdade.</p>
-      <button class="btn btn-primario" id="btn-novo-quadro-vazio" type="button">+ Criar meu primeiro quadro</button>
+      <div class="vazio-acoes">
+        <button class="btn btn-primario" id="btn-novo-quadro-vazio" type="button">+ Criar meu primeiro quadro</button>
+        <button class="btn btn-neutro" id="btn-modelo-consultorio-vazio" type="button">Usar o modelo Consultório Médico</button>
+      </div>
     </div>
 
     <div class="painel-arquivados" id="arquivados" hidden>
@@ -220,7 +223,12 @@
     <label for="campo-titulo">Título</label>
     <input type="text" id="campo-titulo" maxlength="200">
     <label for="campo-descricao">Descrição</label>
+    <div class="descricao-cabecalho">
+      <span class="descricao-dica">Markdown: **negrito**, *itálico*, # título, - lista, [texto](link)</span>
+      <button class="btn btn-neutro btn-mini" id="btn-alternar-descricao" type="button">Visualizar descrição</button>
+    </div>
     <textarea id="campo-descricao" maxlength="5000" placeholder="Detalhes, contexto, links..."></textarea>
+    <div class="descricao-preview" id="descricao-preview" hidden></div>
     <label for="campo-prioridade">Prioridade</label>
     <select id="campo-prioridade">
       <option value="baixa">Baixa</option>
@@ -257,6 +265,18 @@
       <div class="spacer"></div>
       <button class="btn btn-neutro" id="btn-fechar-cartao" type="button">Fechar</button>
       <button class="btn btn-primario" id="btn-salvar-cartao" type="button">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: cartões arquivados do quadro -->
+<div class="modal-fundo" id="modal-cartoes-arquivados">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Cartões arquivados">
+    <h2>Cartões arquivados</h2>
+    <p>Os cartões arquivados saem do quadro, mas continuam salvos. Restaure para voltar a usar ou exclua definitivamente.</p>
+    <div id="lista-cartoes-arquivados" style="display: flex; flex-direction: column; gap: 8px;"></div>
+    <div class="modal-acoes">
+      <button class="btn btn-neutro" id="btn-fechar-cartoes-arquivados" type="button">Fechar</button>
     </div>
   </div>
 </div>
