@@ -497,6 +497,7 @@ function entrarNoApp(usuario) {
   usuarioAtual = usuario;
   $("#tela-login").hidden = true;
   document.querySelector(".app").hidden = false;
+  animarTrocaDeTela();
   if (usuario) {
     // O perfil mostra o nome real da sessão — nunca um nome fixo.
     const nome = (usuario.nome || "").trim() || usuario.email;
@@ -755,10 +756,18 @@ function renderizarSeletor() {
 
 async function abrirQuadro(id) {
   try {
+    // Só troca de quadro anima a tela e a entrada dos cartões;
+    // salvar/editar um cartão recarrega o mesmo quadro sem reanimar.
+    const mudou = String(id) !== String(ultimoQuadroId);
     quadro = await api("/api/quadros/" + id);
     localStorage.setItem("fluxo-quadro-atual", String(id));
     renderizarSeletor();
     mostrarVisaoQuadros();
+    if (mudou) {
+      ultimoQuadroId = String(id);
+      proximaEntradaCartoes = true;
+      animarTrocaDeTela();
+    }
     renderizarQuadro();
   } catch (e) { erroApi(e); }
 }
@@ -773,14 +782,97 @@ function mostrarVazio() {
   alternadorEl.hidden = true;
   document.documentElement.style.removeProperty("--cor-quadro");
   vazioEl.hidden = false;
+  animarTrocaDeTela();
 }
 
 /* ------------------------- Visões: quadros / arquivados ------------------------- */
+
+/* ------------------------- Animações leves (Fase 1) -------------------------
+   Comportamento do reel DfkNvnePItL (autor @_code_and_chill_), SÓ as
+   animações — nada do visual dele. Ritmo calmo e discreto, sem
+   bounce ou pop, e tudo desliga com prefers-reduced-motion. */
+
+function movimentoReduzido() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/* Pílula da sidebar (slideFill do reel): a borda da frente avança
+   primeiro e "estica" a pílula; a de trás a alcança em seguida.
+   Duas camadas com clip-path: a interna é a frente (0,36 s), a
+   externa é a de trás (0,55 s). A pílula cobre a união do item
+   antigo com o novo; o clip recorta o que fica visível. */
+let destaqueNavAtual = null; // {top, height} lógicos, relativos ao .nav
+function moverDestaqueNav(animar = true) {
+  const nav = document.querySelector(".nav");
+  const destaque = document.querySelector(".nav-destaque");
+  const interno = document.querySelector(".nav-destaque-interno");
+  const ativo = nav ? nav.querySelector(".nav-item.ativo") : null;
+  if (!nav || !destaque || !interno || !ativo) return;
+  const alvoTop = ativo.offsetTop;
+  const alvoAlt = ativo.offsetHeight;
+  // Sem animação: primeira vez, movimento reduzido ou mesmo item.
+  if (!animar || movimentoReduzido() || !destaqueNavAtual) {
+    destaque.style.transition = "none";
+    interno.style.transition = "none";
+    destaque.style.top = alvoTop + "px";
+    destaque.style.height = alvoAlt + "px";
+    destaque.style.clipPath = "inset(0 0 0 0)";
+    interno.style.clipPath = "inset(0 0 0 0)";
+    void destaque.offsetWidth; // aplica o salto antes de religar a transição
+    destaque.style.transition = "";
+    interno.style.transition = "";
+    nav.classList.add("com-pilula");
+    destaqueNavAtual = { top: alvoTop, height: alvoAlt };
+    return;
+  }
+  const ant = destaqueNavAtual;
+  if (ant.top === alvoTop && ant.height === alvoAlt) return;
+  const cima = Math.min(ant.top, alvoTop);
+  const baixo = Math.max(ant.top + ant.height, alvoTop + alvoAlt);
+  const span = baixo - cima;
+  destaque.style.top = cima + "px";
+  destaque.style.height = span + "px";
+  if (alvoTop > ant.top) {
+    // Descendo: frente é a borda de baixo, trás é a de cima.
+    destaque.style.clipPath = "inset(0 0 0 0)";
+    interno.style.clipPath = "inset(0 0 " + (span - ant.height) + "px 0)";
+    void destaque.offsetWidth;
+    destaque.style.clipPath = "inset(" + (alvoTop - cima) + "px 0 0 0)";
+    interno.style.clipPath = "inset(0 0 0 0)";
+  } else {
+    // Subindo: frente é a borda de cima, trás é a de baixo.
+    destaque.style.clipPath = "inset(0 0 0 0)";
+    interno.style.clipPath = "inset(" + (ant.top - cima) + "px 0 0 0)";
+    void destaque.offsetWidth;
+    destaque.style.clipPath = "inset(0 0 " + (span - alvoAlt) + "px 0 0)";
+    interno.style.clipPath = "inset(0 0 0 0)";
+  }
+  nav.classList.add("com-pilula");
+  destaqueNavAtual = { top: alvoTop, height: alvoAlt };
+}
+
+/* Troca de tela: fade + leve desfoque e deslize (CSS: entrada-tela),
+   nunca corte seco. Reinicia a animação a cada chamada. */
+function animarTrocaDeTela() {
+  if (movimentoReduzido()) return;
+  const el = document.querySelector(".principal");
+  if (!el) return;
+  el.classList.remove("tela-entrando");
+  void el.offsetWidth;
+  el.classList.add("tela-entrando");
+}
+
+/* Entrada dos cartões na abertura de um quadro (consumida por
+   renderizarQuadro); o último quadro aberto evita reanimar a
+   tela a cada salvamento/edição do mesmo quadro. */
+let proximaEntradaCartoes = false;
+let ultimoQuadroId = null;
 
 function atualizarNav() {
   $("#nav-quadros").classList.toggle("ativo", visaoAtual === "quadros");
   $("#nav-arquivados").classList.toggle("ativo", visaoAtual === "arquivados");
   $("#nav-config").classList.toggle("ativo", false);
+  moverDestaqueNav();
 }
 
 function mostrarVisaoQuadros() {
@@ -804,6 +896,7 @@ async function mostrarArquivados() {
   buscaVaziaEl.hidden = true;
   alternadorEl.hidden = true;
   arquivadosEl.hidden = false;
+  animarTrocaDeTela();
   await renderizarArquivados();
 }
 
@@ -994,6 +1087,21 @@ function renderizarQuadro() {
     }
     quadroEl.appendChild(criarBotaoNovaLista());
     atualizarFadeQuadro();
+    // Entrada dos cartões na abertura do quadro: leve inclinação e
+    // deslize, com atraso curto por cartão (máx. 240 ms). A classe
+    // sai depois para re-renderizações não repetirem a animação.
+    if (proximaEntradaCartoes) {
+      proximaEntradaCartoes = false;
+      if (!movimentoReduzido()) {
+        quadroEl.classList.add("quadro-entrando");
+        const cartoes = quadroEl.querySelectorAll(".cartao");
+        cartoes.forEach((el, i) => { el.style.animationDelay = Math.min(i * 30, 240) + "ms"; });
+        setTimeout(() => {
+          quadroEl.classList.remove("quadro-entrando");
+          cartoes.forEach((el) => { el.style.animationDelay = ""; });
+        }, 750);
+      }
+    }
   }
 }
 
@@ -1779,6 +1887,10 @@ async function abrirModalCartao(cartaoId) {
     $("#campo-nova-subtarefa").value = "";
     $("#campo-novo-comentario").value = "";
     $("#campo-anexo").value = "";
+    // A barra de progresso começa vazia a cada abertura do detalhe
+    // e se preenche de forma gradual (ver renderizarSubtarefas).
+    $("#barra-progresso-subtarefas").hidden = true;
+    $("#preenchimento-subtarefas").style.width = "0";
     renderizarDetalheCartao();
     $("#modal-cartao").classList.add("aberto");
     $("#campo-titulo").focus();
@@ -1869,6 +1981,28 @@ function renderizarSubtarefas() {
   const subs = cartaoAberto.subtarefas || [];
   const feitas = subs.filter((s) => s.concluida).length;
   $("#progresso-subtarefas").textContent = subs.length ? feitas + "/" + subs.length : "";
+  // Barra de progresso (o "gráfico" do app): ao abrir o detalhe ela
+  // se preenche de forma gradual, em vez de aparecer pronta. Em
+  // atualizações (ex.: marcar uma subtarefa) ela só desliza do
+  // valor atual para o novo.
+  const barra = $("#barra-progresso-subtarefas");
+  const preenchimento = $("#preenchimento-subtarefas");
+  if (subs.length === 0) {
+    barra.hidden = true;
+    preenchimento.style.width = "0";
+  } else {
+    const alvo = Math.round((feitas / subs.length) * 100) + "%";
+    if (barra.hidden) {
+      barra.hidden = false;
+      preenchimento.style.transition = "none";
+      preenchimento.style.width = "0";
+      void preenchimento.offsetWidth;
+      preenchimento.style.transition = "";
+      requestAnimationFrame(() => { preenchimento.style.width = alvo; });
+    } else {
+      preenchimento.style.width = alvo;
+    }
+  }
   if (subs.length === 0) {
     const vazio = document.createElement("div");
     vazio.className = "detalhe-vazio";
@@ -2256,9 +2390,11 @@ $("#modal-config").addEventListener("click", (ev) => { if (ev.target === ev.curr
 $("#nav-quadros").addEventListener("click", async () => {
   fecharSidebar();
   mostrarVisaoQuadros();
-  if (quadro) renderizarQuadro(); else mostrarVazio();
+  animarTrocaDeTela();
+  if (quadro) { proximaEntradaCartoes = true; renderizarQuadro(); } else mostrarVazio();
 });
 $("#nav-arquivados").addEventListener("click", mostrarArquivados);
+window.addEventListener("resize", () => moverDestaqueNav(false));
 $("#nav-config").addEventListener("click", () => { fecharSidebar(); abrirModalConfig(); });
 $("#btn-fechar-config").addEventListener("click", fecharModalConfig);
 $("#btn-esquecer-quadro").addEventListener("click", () => {

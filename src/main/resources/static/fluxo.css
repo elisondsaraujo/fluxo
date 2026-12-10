@@ -844,3 +844,84 @@
     .arquivado-linha { gap: 8px; }
     .arquivado-linha .info { white-space: normal; }
   }
+
+/* ================= Animações leves (Fase 1) =================
+   Comportamento inspirado no reel DfkNvnePItL (autor
+   @_code_and_chill_): SÓ as animações, NÃO o visual — cores,
+   layout e tipografia continuam os do Fluxo. Ritmo calmo e
+   discreto: transições de 150–250 ms, sem bounce, sem pop, sem
+   depender só de hover. A única exceção é a pílula da sidebar,
+   cujos tempos (0,36 s / 0,55 s) são os confirmados pelo código
+   do reel (slideFill). Tudo respeita prefers-reduced-motion. */
+
+/* --- Pílula da sidebar (slideFill): a borda da frente avança
+   primeiro e "estica" a pílula; a de trás a alcança em seguida.
+   O movimento é feito com clip-path em duas camadas (ver JS:
+   moverDestaqueNav): a interna é a frente (0,36 s), a externa
+   é a de trás (0,55 s). --- */
+.nav { position: relative; }
+.nav-item {
+  position: relative; z-index: 1;
+  transition: background-color .2s ease, color .2s ease;
+}
+/* O fundo do item ativo passa a ser a pílula que desliza; o
+   .ativo só mantém o destaque do texto/ícone. Sem JS a regra
+   base (fundo estático) continua valendo — esta só aplica
+   quando a pílula está posicionada (.com-pilula). */
+.nav.com-pilula .nav-item.ativo { background: transparent; }
+.nav-destaque {
+  position: absolute; left: 0; right: 0; top: 0; height: 0;
+  z-index: 0; pointer-events: none;
+  transition: clip-path .55s cubic-bezier(.4, 0, .2, 1);
+}
+.nav-destaque-interno {
+  position: absolute; inset: 0;
+  background: var(--nav-ativo);
+  border-radius: 14px;
+  transition: clip-path .36s cubic-bezier(.4, 0, .2, 1);
+}
+
+/* --- Troca de tela: fade + leve desfoque e deslize, nunca corte seco --- */
+@keyframes entrada-tela {
+  from { opacity: 0; filter: blur(4px); transform: translateY(6px); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+.principal.tela-entrando { animation: entrada-tela .22s ease-out; }
+
+/* --- Cartões: entrada com leve inclinação e deslize suave --- */
+@keyframes entrada-cartao {
+  from { opacity: 0; transform: translateY(8px) rotate(-1.2deg); }
+  to { opacity: 1; transform: translateY(0) rotate(0); }
+}
+.quadro-entrando .cartao {
+  animation: entrada-cartao .45s cubic-bezier(.4, 0, .2, 1) both;
+}
+
+/* --- Progresso das subtarefas: preenchimento gradual ao abrir o detalhe --- */
+.barra-progresso {
+  height: 6px; border-radius: 999px; overflow: hidden;
+  background: var(--campo-borda);
+  margin: 8px 0 4px;
+}
+.barra-progresso span {
+  display: block; height: 100%; width: 0;
+  background: var(--color-primary);
+  border-radius: inherit;
+  transition: width .4s cubic-bezier(.4, 0, .2, 1);
+}
+
+/* --- Ritmo geral: controles respondem em ~200 ms, sem exagero --- */
+.btn, .btn-menu, .cartao-menu, .btn-adicionar-cartao,
+.tema-toggle button, .alternador-visao button {
+  transition: background-color .2s ease, color .2s ease, box-shadow .2s ease;
+}
+
+/* --- Movimento reduzido: tudo vira aparição imediata --- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .nav-destaque, .nav-destaque-interno { transition: none !important; }
+}
