@@ -32,12 +32,12 @@ class FluxoTest {
     // ------------------------- Banco / migração -------------------------
 
     @Test
-    fun `migracao cria tabelas e marca user_version 7`() {
+    fun `migracao cria tabelas e marca user_version 8`() {
         assertTrue(banco.ping())
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("PRAGMA user_version").use { rs ->
                 assertTrue(rs.next())
-                assertEquals(7, rs.getInt(1))
+                assertEquals(8, rs.getInt(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -76,7 +76,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v1 para v7 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao v1 para v8 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v1-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -110,7 +110,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(7, rs.getInt(1))
+                        assertEquals(8, rs.getInt(1))
                     }
                 }
                 val lista = repoV3.listarQuadros()
@@ -126,7 +126,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v2 para v7 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao v2 para v8 cria tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v2-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -167,7 +167,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(7, rs.getInt(1))
+                        assertEquals(8, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -409,6 +409,110 @@ class FluxoTest {
         assertNull(repo.buscarCartao(c2.id))
     }
 
+    // ------------------------- Estado do cartão (Fase 1, v8) -------------------------
+
+    @Test
+    fun `estado do cartao nasce desligado e muda sinalizado e concluido`() {
+        val quadro = repo.criarQuadro("Q", "branco", "#0079bf")
+        val cartao = repo.criarCartao(quadro.colunas[0].id, "T", "", "media", null)!!
+        assertFalse(cartao.sinalizado)
+        assertFalse(cartao.concluido)
+        assertFalse(cartao.arquivado)
+        assertTrue(repo.atualizarEstadoCartao(cartao.id, sinalizado = true, concluido = null, arquivado = null))
+        assertTrue(repo.buscarCartao(cartao.id)!!.sinalizado)
+        // Atualização parcial: só o campo presente muda.
+        assertTrue(repo.atualizarEstadoCartao(cartao.id, sinalizado = null, concluido = true, arquivado = null))
+        val depois = repo.buscarCartao(cartao.id)!!
+        assertTrue(depois.sinalizado)
+        assertTrue(depois.concluido)
+        // Nada para alterar não é erro e não muda nada.
+        assertTrue(repo.atualizarEstadoCartao(cartao.id, null, null, null))
+        assertTrue(repo.buscarCartao(cartao.id)!!.concluido)
+        assertFalse(repo.atualizarEstadoCartao(9999, sinalizado = true, concluido = null, arquivado = null))
+    }
+
+    @Test
+    fun `arquivar cartao esconde do quadro e volta ao restaurar`() {
+        val quadro = repo.criarQuadro("Q", "branco", "#0079bf")
+        val col = quadro.colunas[0].id
+        val c1 = repo.criarCartao(col, "A", "", "media", null)!!
+        val c2 = repo.criarCartao(col, "B", "", "media", null)!!
+        assertTrue(repo.atualizarEstadoCartao(c2.id, null, null, true))
+        assertEquals(listOf(c1.id), repo.buscarColuna(col)!!.cartoes.map { it.id })
+        assertEquals(1, repo.listarQuadros()[0].totalCartoes)
+        val arquivados = repo.listarCartoesArquivados(quadro.id)!!
+        assertEquals(listOf(c2.id), arquivados.map { it.id })
+        assertTrue(arquivados[0].arquivado)
+        assertTrue(repo.atualizarEstadoCartao(c2.id, null, null, false))
+        assertEquals(listOf(c1.id, c2.id), repo.buscarColuna(col)!!.cartoes.map { it.id })
+        assertEquals(2, repo.listarQuadros()[0].totalCartoes)
+        assertEquals(0, repo.listarCartoesArquivados(quadro.id)!!.size)
+        // Quadro inexistente: lista vazia (sem usuário, o repositório
+        // não checa posse — a rota autenticada retorna 404 nesse caso).
+        assertEquals(0, repo.listarCartoesArquivados(9999)!!.size)
+    }
+
+    @Test
+    fun `migracao v7 para v8 adiciona estado do cartao sem perder dados`() {
+        val arquivo = File.createTempFile("fluxo-v7-", ".db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        "CREATE TABLE quadros (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "nome TEXT NOT NULL, cor TEXT NOT NULL DEFAULT '#0079bf', " +
+                            "arquivado INTEGER NOT NULL DEFAULT 0, usuario_id INTEGER, " +
+                            "created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE colunas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "quadro_id INTEGER NOT NULL REFERENCES quadros(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE cartoes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "coluna_id INTEGER NOT NULL REFERENCES colunas(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', " +
+                            "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO quadros (nome, cor, arquivado, created_at) VALUES ('Antigo', '#0079bf', 0, 1)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO colunas (quadro_id, nome, posicao, created_at) VALUES (1, 'A fazer', 0, 1)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO cartoes (coluna_id, titulo, descricao, prioridade, posicao, created_at) " +
+                            "VALUES (1, 'Tarefa antiga', '', 'media', 0, 1)"
+                    )
+                    stmt.executeUpdate("PRAGMA user_version = 7")
+                }
+            }
+            val bancoV8 = Banco(arquivo.absolutePath)
+            try {
+                val repoV8 = Repositorio(bancoV8)
+                bancoV8.conexao.createStatement().use { stmt ->
+                    stmt.executeQuery("PRAGMA user_version").use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(8, rs.getInt(1))
+                    }
+                }
+                val cartao = repoV8.buscarCartao(1)!!
+                assertEquals("Tarefa antiga", cartao.titulo)
+                assertFalse(cartao.sinalizado)
+                assertFalse(cartao.concluido)
+                assertFalse(cartao.arquivado)
+                assertTrue(repoV8.atualizarEstadoCartao(1, sinalizado = true, concluido = null, arquivado = null))
+                assertTrue(repoV8.buscarCartao(1)!!.sinalizado)
+            } finally {
+                bancoV8.fechar()
+            }
+        } finally {
+            arquivo.delete()
+        }
+    }
+
     // ------------------------- Mover -------------------------
 
     @Test
@@ -605,7 +709,7 @@ class FluxoTest {
     // ------------------------- Auth — migração v4 -------------------------
 
     @Test
-    fun `migracao v3 para v7 cria tabelas de auth e coluna usuario_id sem perder dados`() {
+    fun `migracao v3 para v8 cria tabelas de auth e coluna usuario_id sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v3-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -666,7 +770,7 @@ class FluxoTest {
                 bancoV4.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(7, rs.getInt(1))
+                        assertEquals(8, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -766,7 +870,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v4 para v7 cria oauth_states sem perder dados`() {
+    fun `migracao v4 para v8 cria oauth_states sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v4-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -838,7 +942,7 @@ class FluxoTest {
                 bancoV5.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(7, rs.getInt(1))
+                        assertEquals(8, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +

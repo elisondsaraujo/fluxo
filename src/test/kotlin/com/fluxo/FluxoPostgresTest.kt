@@ -39,13 +39,13 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres cria tabelas e marca versao 7 em meta`() {
+    fun `migracao postgres cria tabelas e marca versao 8 em meta`() {
         assertTrue(banco.ping())
         assertEquals(ModoBanco.POSTGRES, banco.modo)
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                 assertTrue(rs.next())
-                assertEquals("7", rs.getString(1))
+                assertEquals("8", rs.getString(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.tables " +
@@ -81,7 +81,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v1 para v7 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v1 para v8 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         // Banco v1 montado à mão (DDL antigo + meta '1'); o H2 em
         // memória sobrevive entre conexões com DB_CLOSE_DELAY=-1.
         val url = "jdbc:h2:mem:fluxo_pg_v1_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
@@ -119,7 +119,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("7", rs.getString(1))
+                    assertEquals("8", rs.getString(1))
                 }
             }
             val lista = repoV3.listarQuadros()
@@ -132,7 +132,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v2 para v7 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v2 para v8 cria tabelas de tarefas sem perder dados`() {
         // Banco v2 montado à mão (DDL com arquivado + meta '2').
         val url = "jdbc:h2:mem:fluxo_pg_v2_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
@@ -176,7 +176,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("7", rs.getString(1))
+                    assertEquals("8", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +
@@ -252,6 +252,27 @@ class FluxoPostgresTest {
         assertTrue(repo.buscarColuna(origem)!!.cartoes.isEmpty())
         assertTrue(repo.excluirCartao(cartao.id))
         assertNull(repo.buscarCartao(cartao.id))
+    }
+
+    @Test
+    fun `estado do cartao e arquivados no postgres`() {
+        val quadro = repo.criarQuadro("Q", "branco", "#0079bf")
+        val col = quadro.colunas[0].id
+        val c1 = repo.criarCartao(col, "A", "", "media", null)!!
+        val c2 = repo.criarCartao(col, "B", "", "media", null)!!
+        assertFalse(c1.sinalizado)
+        assertFalse(c1.concluido)
+        assertFalse(c1.arquivado)
+        assertTrue(repo.atualizarEstadoCartao(c1.id, sinalizado = true, concluido = true, arquivado = null))
+        val depois = repo.buscarCartao(c1.id)!!
+        assertTrue(depois.sinalizado)
+        assertTrue(depois.concluido)
+        assertTrue(repo.atualizarEstadoCartao(c2.id, null, null, true))
+        assertEquals(listOf(c1.id), repo.buscarColuna(col)!!.cartoes.map { it.id })
+        assertEquals(1, repo.listarQuadros()[0].totalCartoes)
+        assertEquals(listOf(c2.id), repo.listarCartoesArquivados(quadro.id)!!.map { it.id })
+        assertTrue(repo.atualizarEstadoCartao(c2.id, null, null, false))
+        assertEquals(listOf(c1.id, c2.id), repo.buscarColuna(col)!!.cartoes.map { it.id })
     }
 
     @Test
@@ -435,7 +456,7 @@ class FluxoPostgresTest {
     // ------------------------- Auth (v4) no Postgres -------------------------
 
     @Test
-    fun `migracao postgres v3 para v7 cria tabelas de auth e usuario_id sem perder dados`() {
+    fun `migracao postgres v3 para v8 cria tabelas de auth e usuario_id sem perder dados`() {
         val url = "jdbc:h2:mem:fluxo_pg_v3_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
             conn.createStatement().use { stmt ->
@@ -498,7 +519,7 @@ class FluxoPostgresTest {
             bancoV4.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("7", rs.getString(1))
+                    assertEquals("8", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +
@@ -536,7 +557,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v6 para v7 cria limites_rate sem perder dados`() {
+    fun `migracao postgres v6 para v8 cria limites_rate sem perder dados`() {
         // Banco v6 montado à mão (DDL da v6 + meta '6'); a v7 só
         // adiciona a tabela do rate limit — nada mais muda.
         val url = "jdbc:h2:mem:fluxo_pg_v6_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
@@ -615,7 +636,7 @@ class FluxoPostgresTest {
             bancoV7.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("7", rs.getString(1))
+                    assertEquals("8", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'limites_rate'"

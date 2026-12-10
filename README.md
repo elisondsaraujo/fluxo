@@ -12,8 +12,10 @@ não como exercício de aula.
 > **Login (v4):** o app exige conta — Google ou e-mail + senha com
 > código de verificação. Todas as rotas `/api/*` (exceto `/health` e
 > `/api/auth/*`) exigem o cookie de sessão HttpOnly `fluxo_sessao` e
-> só enxergam os quadros da conta logada. O app começa vazio, pronto
-> para uso real: não há cartões nem quadros de demonstração.
+> só enxergam os quadros da conta logada. Uma conta nova começa sem
+> quadros — mas a tela vazia oferece criar o quadro modelo
+> Consultório Médico em um clique, para o app depois do login não
+> ser só uma tela vazia (primeira experiência guiada, Fase 1).
 >
 > **Adoção de quadros antigos:** quadros criados antes do login não
 > têm dono (`usuario_id` NULL) e são adotados pela primeira conta que
@@ -23,6 +25,90 @@ não como exercício de aula.
 ### Demonstração pública (sem login)
 
 Na tela de login há o botão **“Ver demonstração — entrar sem login”**: ele abre um quadro Consultório Médico de exemplo direto no navegador, sem conta, sem código e sem nenhuma API. Os dados da demonstração ficam só no navegador do visitante (localStorage `fluxo-demo-v1`) e nada é enviado ao servidor — o backend não muda nem é chamado em demonstração.
+
+## Visão do produto
+
+**fluxo. — Work moves better.** Plataforma de organização e
+gerenciamento de fluxos de trabalho: Kanban, tarefas, colaboração e
+acompanhamento. O objetivo não é ser só um projeto funcional de
+portfólio, e sim um produto com acabamento de SaaS profissional —
+tudo funcionando de verdade, sem botão decorativo, dado falso ou
+fluxo incompleto — com identidade própria, sem copiar Trello, Notion
+ou Jira. Um recrutador, engenheiro ou gestor abre o produto e
+percebe que quem construiu sabe fazer software, entende engenharia
+de produto e se preocupa com o pós-produção.
+
+## Roadmap — as 5 fases
+
+Ordem combinada: terminar a demonstração primeiro; depois, Fase 1
+em branch separada, sem mexer na `main` funcional, com testes antes
+de qualquer merge.
+
+| Fase | Nome | Escopo |
+| --- | --- | --- |
+| 1 | Fundação e qualidade | Organizar o frontend sem quebrar funcionalidades, revisar a arquitetura Kotlin, corrigir inconsistências entre documentação e código, CI/CD, Docker/deploy e testes de regressão. Primeira experiência guiada para conta nova não começar numa tela vazia. |
+| 2 | Experiência premium | Redesign completo, dashboard, onboarding, animações discretas (150–250 ms), acessibilidade e responsividade real em celular, tablet e desktop. |
+| 3 | Segurança e confiabilidade | MFA/2FA, rate limit distribuído, backup e recuperação do PostgreSQL, monitoramento de erros e auditoria de operações. |
+| 4 | Recursos empresariais | Múltiplos usuários, equipes e convites por e-mail, permissões por quadro, atribuição de responsáveis, histórico e notificações persistentes. Exige mudança real no modelo de dados e na autorização do backend. |
+| 5 | Apresentação comercial | Demonstração interativa, documentação técnica, página institucional, capturas reais do produto e apresentação de arquitetura e segurança. |
+
+## Arquitetura e evolução
+
+| Área | Situação identificada | Evolução |
+| --- | --- | --- |
+| Frontend | HTML, CSS e JS concentrados em `index.html` | Separação por módulos (`fluxo.css`, `fluxo.js`) |
+| Backend | Kotlin + Ktor | Manter e fortalecer — sem reescrever nem trocar de linguagem |
+| Banco | SQLite / PostgreSQL | Melhorar consultas e escalabilidade |
+| Autenticação | Google e e-mail com código de 6 dígitos | MFA e gestão de dispositivos (Fase 3) |
+| Segurança | Headers, sessão HttpOnly e rate limit | Rate limit distribuído e auditoria (Fase 3) |
+| Testes | Unitários e E2E | CI/CD obrigatório, com bloqueio de deploy em falha |
+| Demonstração | Dados isolados no navegador, sem chamadas a `/api/*` | Experiência guiada e mais completa |
+| Compartilhamento | Apenas cópia de link | Compartilhamento real com permissões (Fase 4) |
+
+## Problema conhecido do login
+
+Ao criar conta, a tela pede um código de 6 dígitos que pode não
+chegar. Lendo o backend, a causa mais provável é o envio por e-mail
+(Resend): sem chave configurada o código nunca é enviado; com chave
+e sem domínio verificado, o envio falha — e nos dois casos a tela
+avança para a verificação mesmo assim. Por isso a demonstração
+existe: ninguém fica preso na tela de login para conhecer o projeto.
+Para corrigir de vez, é preciso verificar um domínio no Resend e
+configurar `RESEND_FROM` com um endereço desse domínio (ver
+"Variáveis de ambiente").
+
+## O que o produto precisa ter por dentro
+
+O app real, depois do login, não pode ser uma tela vazia. O padrão é
+o das referências SaaS que inspiram o Fluxo: tudo funcionando, cada
+botão com efeito real.
+
+- **Experiência:** dashboard com resumo, indicadores de
+  concluídas/pendentes/atrasadas, filtros por prioridade/prazo/
+  coluna, histórico por cartão, desfazer, atalhos de teclado,
+  salvamento com feedback, confirmação em ações destrutivas,
+  onboarding e acessibilidade.
+- **Gestão de trabalho:** membros e convites, responsáveis,
+  permissões por quadro, comentários com autor, histórico de
+  alterações, notificações, filtros salvos, exportação CSV/JSON/PDF
+  e arquivamento com recuperação.
+- **Engenharia:** MFA, rate limit distribuído, paginação, logs
+  estruturados, monitoramento, backup do PostgreSQL, testes de
+  integração, CI/CD, testes de acessibilidade e política de retenção
+  de dados.
+
+## Critérios para considerar o Fluxo profissional
+
+| Critério | Exigência |
+| --- | --- |
+| Funcionalidade | Todos os fluxos implementados testados |
+| Persistência | Dados sobrevivem a reinicializações |
+| Segurança | Testes de autorização e isolamento |
+| Interface | Responsividade e acessibilidade |
+| Qualidade | CI aprovado antes do deploy |
+| Demonstração | Fluxo demonstrável sem dados fictícios no servidor |
+| Documentação | Atualizada conforme o código |
+| Produção | Deploy real e integrações verificadas |
 
 ## Banco de dados: SQLite local ou Postgres na nuvem
 
@@ -84,13 +170,24 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
 - **Colunas:** criar, renomear, excluir, reordenar (menu da coluna).
 - **Cartões:** criar, editar (título, descrição, prioridade, data
   limite), mover entre colunas e reordenar por arrastar e soltar, excluir.
-  O menu `⋮` de cada cartão abre os detalhes ou exclui o cartão.
+  O menu `⋮` de cada cartão abre os detalhes, sinaliza, marca como
+  concluído, arquiva, copia o link direto do cartão
+  (`?quadro=X&cartao=Y`, que abre o detalhe ao abrir) ou muda a
+  prioridade — tudo pela API, sem ação decorativa. Cartões
+  arquivados saem do quadro e podem ser restaurados ou excluídos
+  definitivamente em Mais → Cartões arquivados. A descrição tem
+  prévia Markdown (títulos, negrito, itálico, código, links e
+  listas), renderizada com escape de HTML.
 - **Gerenciamento de tarefas:** o modal de detalhe do cartão tem
   descrição, prazo, prioridade, **subtarefas** (checklist com
   progresso `✓ x/y` no cartão e na lista), **comentários** e
   **anexos** (guardados no banco — a Vercel não tem disco — máx.
   5 MB por arquivo e 10 por cartão). O selo de prazo mostra
   "Hoje", "Amanhã", "Em X dias" ou "Atrasado há X dias".
+- **Primeira experiência guiada:** conta nova sem quadros vê a tela
+  vazia com a opção de criar o quadro modelo Consultório Médico em
+  um clique (mesma API de criação de quadro, modelo
+  `"consultorio"`).
 - **Modelos na criação do quadro** (só colunas, sem cartões falsos):
   - **Quadro em branco** — A fazer / Em andamento / Concluído.
   - **Consultório Médico** — Agendado / Triagem / Em consulta /
@@ -114,8 +211,8 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
 - **Visualizações:** Kanban ou lista (mesmos dados; na lista, título,
   prioridade e prazo), alternância no canto inferior direito, junto
   com o botão de tela cheia.
-- **Interface:** fundo marmorizado laranja, painéis em vidro escuro
-  (tema escuro, padrão) ou vidro claro (tema claro), colunas com
+- **Interface:** fundo marmorizado laranja, painéis em vidro claro
+  (tema claro, padrão) ou vidro escuro (tema escuro), colunas com
   contador de cartões, cartões claros com etiquetas de prioridade
   (alta, média, baixa), estados vazios, toasts de confirmação/erro
   com fechamento manual, responsiva (sidebar recolhível no celular).
@@ -266,6 +363,8 @@ com `Origin` de outro site dão 403 (CSRF).
 | `POST` | `/api/colunas/{id}/cartoes` | Cria cartão: `{titulo, descricao?, prioridade?, dataLimite?}` |
 | `GET` | `/api/cartoes/{id}` | Detalhe do cartão (subtarefas, comentários, anexos) |
 | `PUT` | `/api/cartoes/{id}` | Edita: `{titulo?, descricao?, prioridade?, dataLimite?, removerDataLimite?}` |
+| `PUT` | `/api/cartoes/{id}/estado` | Estado do cartão (Fase 1): `{sinalizado?, concluido?, arquivado?}` — só os campos presentes mudam; arquivar tira o cartão do quadro sem apagar subtarefas, comentários nem anexos |
+| `GET` | `/api/quadros/{id}/cartoes-arquivados` | Cartões arquivados do quadro, para restaurar ou excluir definitivamente |
 | `DELETE` | `/api/cartoes/{id}` | Exclui o cartão |
 | `PUT` | `/api/cartoes/{id}/mover` | Move: `{colunaId, posicao}` |
 | `GET` | `/api/cartoes/{id}/subtarefas` | Lista subtarefas do cartão |
@@ -289,13 +388,14 @@ do checklist (`subtarefasTotal` / `subtarefasConcluidas`).
 
 ```
 fluxo/
-├── build.gradle.kts            # Kotlin 2.4.21, Ktor 3.6.1, SQLite 3.54.1.0, Postgres 42.7.4
+├── .github/workflows/ci.yml    # CI: gradle test + node --check do frontend + docker build
+├── build.gradle.kts            # Kotlin 2.4.21, Ktor 3.6.2, SQLite 3.54.1.0, Postgres 42.7.15
 ├── settings.gradle.kts
 ├── Dockerfile                  # deploy (Vercel, Container preset)
 ├── src/main/kotlin/com/fluxo/
 │   ├── Application.kt          # main + configuração do Ktor
 │   ├── Autenticacao.kt         # senhas (PBKDF2), tokens, códigos, e-mail (MX), rate limit
-│   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações v1–v5
+│   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações v1–v8
 │   ├── EmailFluxo.kt           # envio de códigos via Resend
 │   ├── GoogleOAuth.kt          # OAuth2 do Google (code flow + userinfo)
 │   ├── HttpFluxo.kt            # cliente HTTP (token do Google, Resend)
@@ -305,10 +405,13 @@ fluxo/
 │   ├── Rotas.kt                # API REST (com guarda de auth por rota)
 │   └── RotasAuth.kt            # rotas /api/auth/*
 ├── src/main/resources/static/
-│   └── index.html              # frontend (arquivo único, sem build)
+│   ├── index.html              # estrutura do frontend
+│   ├── fluxo.css               # estilos (Fase 1: separado do index.html)
+│   └── fluxo.js                # frontend (Fase 1: separado do index.html)
 └── src/test/kotlin/com/fluxo/
-    ├── FluxoTest.kt            # 77 testes (JUnit 5, SQLite)
-    └── FluxoPostgresTest.kt    # testes no dialeto Postgres via H2
+    ├── FluxoTest.kt            # testes JUnit 5, SQLite (estado do cartão v8, migrações, arquivamento)
+    ├── FluxoPostgresTest.kt    # testes no dialeto Postgres via H2
+    └── SegurancaTest.kt        # testes de segurança (auth, rate limit, headers)
 ```
 
 ## Testes
@@ -317,10 +420,14 @@ fluxo/
 gradle test
 ```
 
-> `./gradlew` **não existe** neste repositório (sem wrapper, igual ao
-> Vendi) e o `gradle test` precisa rodar numa máquina com Gradle ou no
-> CI antes de considerar um deploy validado — nesta VM a verificação
-> usa `kotlinc` + JUnit Console (ver `~/workspace/fluxo-scripts/`).
+> `./gradlew` **não existe** neste repositório (sem wrapper) — o
+> comando é `gradle test`, com Gradle e JDK 17 instalados.
+
+Os testes rodam nos dois lugares (Fase 1): **no CI**, pelo GitHub
+Actions (`.github/workflows/ci.yml`, que também valida o frontend
+com `node --check` e o `Dockerfile` com `docker build`), e
+**localmente**, com `gradle test` na máquina. Sem o CI verde, nenhum
+deploy é considerado validado.
 
 Verificação local feita aqui: **105/105 testes** (SQLite + Postgres via
 H2 em modo PostgreSQL), **e2e 176/176** no SQLite (servidor no ar, auth
@@ -348,7 +455,6 @@ senha/encerrar outras sessões — `~/workspace/fluxo-scripts/fluxo-domtest/`).
 - Membros e atribuição de cartões (o Compartilhar hoje só copia o
   link — não há convites nem permissões, porque o app é de uso
   individual com uma conta só).
-- Arquivar cartões em vez de excluir.
 - Lembretes com data/hora (hoje o sino só cobre prazo vencido/hoje).
 
 ## Pendências de segurança (para decisão — não entram nesta rodada)

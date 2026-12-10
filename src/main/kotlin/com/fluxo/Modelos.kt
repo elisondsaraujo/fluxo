@@ -17,7 +17,11 @@ data class CartaoResposta(
     val createdAt: Long,
     /** Progresso do checklist — 0/0 quando não há subtarefas. */
     val subtarefasTotal: Int = 0,
-    val subtarefasConcluidas: Int = 0
+    val subtarefasConcluidas: Int = 0,
+    /** Estado do cartão (Fase 1, migração v8; referência Kan Do). */
+    val sinalizado: Boolean = false,
+    val concluido: Boolean = false,
+    val arquivado: Boolean = false
 )
 
 /** Detalhe completo do cartão (modal): o cartão + subtarefas, comentários e anexos. */
@@ -32,7 +36,10 @@ data class CartaoDetalhe(
     val createdAt: Long,
     val subtarefas: List<SubtarefaResposta> = emptyList(),
     val comentarios: List<ComentarioResposta> = emptyList(),
-    val anexos: List<AnexoResposta> = emptyList()
+    val anexos: List<AnexoResposta> = emptyList(),
+    val sinalizado: Boolean = false,
+    val concluido: Boolean = false,
+    val arquivado: Boolean = false
 )
 
 @Serializable
@@ -143,6 +150,14 @@ data class EditarCartaoRequest(
     val dataLimite: String? = null,
     /** Quando true, apaga a data limite mesmo que dataLimite venha null. */
     val removerDataLimite: Boolean = false
+)
+
+/** Estado do cartão (Fase 1, migração v8): só os campos presentes mudam. */
+@Serializable
+data class EstadoCartaoRequest(
+    val sinalizado: Boolean? = null,
+    val concluido: Boolean? = null,
+    val arquivado: Boolean? = null
 )
 
 @Serializable

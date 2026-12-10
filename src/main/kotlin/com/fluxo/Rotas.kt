@@ -141,6 +141,17 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 call.respond(quadro)
             }
 
+            // Cartões arquivados do quadro (Fase 1, migração v8): fora
+            // do quadro, com restauração pelo estado do cartão.
+            get("/quadros/{id}/cartoes-arquivados") {
+                val usuarioId = call.exigirAuth(repoAuth) ?: return@get
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@get call.erro400("id inválido")
+                val lista = repo.listarCartoesArquivados(id, usuarioId)
+                    ?: return@get call.erro404("quadro não encontrado")
+                call.respond(lista)
+            }
+
             put("/quadros/{id}") {
                 val usuarioId = call.exigirAuth(repoAuth) ?: return@put
                 if (!call.limitarEscrita(usuarioId, limitador)) return@put
@@ -373,6 +384,32 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 val cartao = repo.moverCartao(id, corpo.colunaId, corpo.posicao, usuarioId)
                     ?: return@put call.erro404("cartão ou coluna não encontrado")
                 call.respond(cartao)
+            }
+
+            // Estado do cartão (Fase 1, migração v8; referência Kan
+            // Do): sinalizar, concluir e arquivar. Só os campos
+            // presentes no corpo mudam.
+            put("/cartoes/{id}/estado") {
+                val usuarioId = call.exigirAuth(repoAuth) ?: return@put
+                if (!call.limitarEscrita(usuarioId, limitador)) return@put
+                val id = call.parameters["id"]?.toLongOrNull()
+                    ?: return@put call.erro400("id inválido")
+                val corpo = try {
+                    call.receive<EstadoCartaoRequest>()
+                } catch (_: SerializationException) {
+                    return@put call.erro400("corpo inválido")
+                }
+                if (corpo.sinalizado == null && corpo.concluido == null && corpo.arquivado == null) {
+                    return@put call.erro400("nada para alterar")
+                }
+                val quadroId = repo.quadroIdDoCartao(id)
+                if (quadroId == null || !repo.quadroPertenceA(quadroId, usuarioId)) {
+                    return@put call.erro404("cartão não encontrado")
+                }
+                if (!repo.atualizarEstadoCartao(id, corpo.sinalizado, corpo.concluido, corpo.arquivado, usuarioId)) {
+                    return@put call.erro404("cartão não encontrado")
+                }
+                call.respond(repo.buscarCartao(id)!!)
             }
 
             // ------------------------- Subtarefas -------------------------

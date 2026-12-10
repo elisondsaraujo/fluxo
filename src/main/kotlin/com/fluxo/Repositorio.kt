@@ -159,7 +159,7 @@ class Repositorio(private val banco: Banco) {
             SELECT q.id, q.nome, q.cor, q.arquivado, q.created_at,
                    (SELECT COUNT(*) FROM cartoes c
                      JOIN colunas col ON col.id = c.coluna_id
-                    WHERE col.quadro_id = q.id) AS total
+                    WHERE col.quadro_id = q.id AND c.arquivado = 0) AS total
               FROM quadros q
              WHERE q.arquivado = ?$filtroDono
              ORDER BY q.created_at ASC, q.id ASC
@@ -603,6 +603,7 @@ class Repositorio(private val banco: Banco) {
         conn.prepareStatement(
             """
             SELECT id, titulo, descricao, prioridade, data_limite, posicao, created_at,
+                   sinalizado, concluido, arquivado,
                    (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = cartoes.id) AS sub_total,
                    (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = cartoes.id AND s.concluida = 1) AS sub_feitas
               FROM cartoes WHERE id = ?
@@ -626,7 +627,10 @@ class Repositorio(private val banco: Banco) {
         posicao = rs.getInt("posicao"),
         createdAt = rs.getLong("created_at"),
         subtarefasTotal = rs.getInt("sub_total"),
-        subtarefasConcluidas = rs.getInt("sub_feitas")
+        subtarefasConcluidas = rs.getInt("sub_feitas"),
+        sinalizado = rs.getInt("sinalizado") != 0,
+        concluido = rs.getInt("concluido") != 0,
+        arquivado = rs.getInt("arquivado") != 0
     )
 
     /** Detalhe completo do cartão: o cartão + subtarefas, comentários e anexos. */
@@ -642,7 +646,10 @@ class Repositorio(private val banco: Banco) {
             createdAt = base.createdAt,
             subtarefas = listarSubtarefas(id) ?: emptyList(),
             comentarios = listarComentarios(id) ?: emptyList(),
-            anexos = listarAnexos(id) ?: emptyList()
+            anexos = listarAnexos(id) ?: emptyList(),
+            sinalizado = base.sinalizado,
+            concluido = base.concluido,
+            arquivado = base.arquivado
         )
     }
 
@@ -650,9 +657,10 @@ class Repositorio(private val banco: Banco) {
         conn.prepareStatement(
             """
             SELECT id, titulo, descricao, prioridade, data_limite, posicao, created_at,
+                   sinalizado, concluido, arquivado,
                    (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = cartoes.id) AS sub_total,
                    (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = cartoes.id AND s.concluida = 1) AS sub_feitas
-              FROM cartoes WHERE coluna_id = ? ORDER BY posicao ASC, id ASC
+              FROM cartoes WHERE coluna_id = ? AND arquivado = 0 ORDER BY posicao ASC, id ASC
             """.trimIndent()
         ).use { stmt ->
             stmt.setLong(1, colunaId)
@@ -716,6 +724,69 @@ class Repositorio(private val banco: Banco) {
         renumerarCartoes(colunaId, idsCartoesDaColuna(colunaId))
         true
     }
+
+    /**
+     * Estado do cartão (Fase 1, migração v8; referência Kan Do):
+     * sinalizar, concluir e arquivar. Só os campos presentes mudam.
+     * Arquivar esconde o cartão do quadro (ele volta por aqui, com
+     * arquivado = false) e não apaga subtarefas, comentários nem
+     * anexos. A posse é a mesma das outras escritas de cartão.
+     */
+    fun atualizarEstadoCartao(
+        id: Long,
+        sinalizado: Boolean?,
+        concluido: Boolean?,
+        arquivado: Boolean?,
+        usuarioId: Long? = null
+    ): Boolean = tx {
+        if (sinalizado == null && concluido == null && arquivado == null) return@tx true
+        if (!pertenceAoUsuario(quadroIdDoCartao(id), usuarioId)) return@tx false
+        val partes = mutableListOf<String>()
+        val valores = mutableListOf<Int>()
+        if (sinalizado != null) {
+            partes += "sinalizado = ?"
+            valores += if (sinalizado) 1 else 0
+        }
+        if (concluido != null) {
+            partes += "concluido = ?"
+            valores += if (concluido) 1 else 0
+        }
+        if (arquivado != null) {
+            partes += "arquivado = ?"
+            valores += if (arquivado) 1 else 0
+        }
+        // Os nomes de coluna abaixo são LITERAIS FIXOS do código —
+        // nunca vêm da requisição. Só os VALORES são parâmetros (?).
+        conn.prepareStatement("UPDATE cartoes SET ${partes.joinToString(", ")} WHERE id = ?").use { stmt ->
+            valores.forEachIndexed { i, v -> stmt.setInt(i + 1, v) }
+            stmt.setLong(valores.size + 1, id)
+            stmt.executeUpdate() > 0
+        }
+    }
+
+    /** Cartões arquivados de um quadro (fora do quadro, com restauração). */
+    fun listarCartoesArquivados(quadroId: Long, usuarioId: Long? = null): List<CartaoResposta>? =
+        synchronized(banco.trava) {
+            if (!pertenceAoUsuario(quadroId, usuarioId)) return null
+            conn.prepareStatement(
+                """
+                SELECT c.id, c.titulo, c.descricao, c.prioridade, c.data_limite, c.posicao, c.created_at,
+                       c.sinalizado, c.concluido, c.arquivado,
+                       (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = c.id) AS sub_total,
+                       (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = c.id AND s.concluida = 1) AS sub_feitas
+                  FROM cartoes c JOIN colunas col ON col.id = c.coluna_id
+                 WHERE col.quadro_id = ? AND c.arquivado = 1
+                 ORDER BY c.created_at DESC, c.id DESC
+                """.trimIndent()
+            ).use { stmt ->
+                stmt.setLong(1, quadroId)
+                stmt.executeQuery().use { rs ->
+                    val lista = mutableListOf<CartaoResposta>()
+                    while (rs.next()) lista += mapearCartao(rs)
+                    lista
+                }
+            }
+        }
 
     private fun colunaIdDoCartao(cartaoId: Long): Long? {
         conn.prepareStatement("SELECT coluna_id FROM cartoes WHERE id = ?").use { stmt ->

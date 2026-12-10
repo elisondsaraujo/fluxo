@@ -352,6 +352,32 @@ class Banco(val config: ConfigBanco) {
                     stmt.executeUpdate("PRAGMA user_version = 7")
                 }
             }
+            if (versao < 8) {
+                // Fase 1: estado do cartão (Kan Do) — sinalizar,
+                // concluir e arquivar. Bancos antigos ganham as três
+                // colunas sem tocar nos dados; o `PRAGMA table_info`
+                // protege o caso de a coluna já existir. Bancos novos
+                // passam por aqui também (a versão lida no início é 0)
+                // e ganham as colunas no mesmo boot. Cartões antigos
+                // nascem com os três estados desligados (0).
+                conexao.createStatement().use { stmt ->
+                    for (coluna in listOf("sinalizado", "concluido", "arquivado")) {
+                        val temColuna = stmt.executeQuery("PRAGMA table_info(cartoes)").use { rs ->
+                            var achou = false
+                            while (rs.next()) {
+                                if (rs.getString("name") == coluna) achou = true
+                            }
+                            achou
+                        }
+                        if (!temColuna) {
+                            stmt.executeUpdate(
+                                "ALTER TABLE cartoes ADD COLUMN $coluna INTEGER NOT NULL DEFAULT 0"
+                            )
+                        }
+                    }
+                    stmt.executeUpdate("PRAGMA user_version = 8")
+                }
+            }
         }
     }
 
@@ -688,6 +714,38 @@ class Banco(val config: ConfigBanco) {
                         try {
                             stmt.executeUpdate(
                                 "INSERT INTO meta (chave, valor) VALUES ('versao', '7')"
+                            )
+                        } catch (e: java.sql.SQLException) {
+                            if (e.sqlState != "23505") throw e
+                        }
+                    }
+                }
+            }
+            if (lerVersaoPostgres() < 8) {
+                // Fase 1: estado do cartão (Kan Do) — sinalizar,
+                // concluir e arquivar. Mesmo padrão da v2/v6: o
+                // `information_schema` protege o caso da coluna já
+                // existir; o bump de versão segue o padrão
+                // update-ou-insert anti-corrida da v5/v6/v7.
+                conexao.createStatement().use { stmt ->
+                    for (coluna in listOf("sinalizado", "concluido", "arquivado")) {
+                        val temColuna = stmt.executeQuery(
+                            "SELECT 1 FROM information_schema.columns " +
+                                "WHERE table_name = 'cartoes' AND column_name = '$coluna'"
+                        ).use { rs -> rs.next() }
+                        if (!temColuna) {
+                            stmt.executeUpdate(
+                                "ALTER TABLE cartoes ADD COLUMN $coluna INTEGER NOT NULL DEFAULT 0"
+                            )
+                        }
+                    }
+                    val atualizados8 = stmt.executeUpdate(
+                        "UPDATE meta SET valor = '8' WHERE chave = 'versao'"
+                    )
+                    if (atualizados8 == 0) {
+                        try {
+                            stmt.executeUpdate(
+                                "INSERT INTO meta (chave, valor) VALUES ('versao', '8')"
                             )
                         } catch (e: java.sql.SQLException) {
                             if (e.sqlState != "23505") throw e
