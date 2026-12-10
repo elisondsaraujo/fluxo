@@ -1,0 +1,49 @@
+# Fluxo — CI (Fase 1)
+# Testes nos dois lugares: no CI (aqui) e localmente (`gradle test`).
+# O deploy só é considerado validado com o CI verde.
+# Não há `./gradlew` neste repositório (sem wrapper): o comando é
+# `gradle test`, com Gradle e JDK 17.
+
+name: CI
+
+on:
+  push:
+    branches: [main, fase-1-fundacao]
+  pull_request:
+    branches: [main, fase-1-fundacao]
+
+jobs:
+  backend:
+    name: Testes backend (Kotlin + Ktor)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v3
+      - name: Testes
+        run: gradle test --no-daemon
+
+  frontend:
+    name: Frontend (sintaxe JS)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Checagem de sintaxe
+        run: node --check src/main/resources/static/fluxo.js
+
+  docker:
+    name: Docker build (imagem do deploy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build da imagem
+        run: docker build -t fluxo.
