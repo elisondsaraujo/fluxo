@@ -4,7 +4,7 @@
 trabalho em colunas e cartões, arraste cartões entre colunas e acompanhe
 prazos e prioridades.
 
-O projeto nasceu de uma engenharia reversa do conceito de Kanban
+O projeto nasceu de uma engenharia do conceito de Kanban
 (cartões e colunas para controlar fluxos de trabalho), com o estudo de
 caso de um consultório médico — e foi reconstruído do zero como produto,
 não como exercício de aula.
