@@ -116,6 +116,19 @@ class RepositorioAuth(private val banco: Banco) {
             10 to 15L * 60 * 1000,
             20 to 60L * 60 * 1000
         )
+
+        /**
+         * Decaimento do contador de falhas de login: falhas antigas
+         * não contam para sempre. O contador recomeça do zero quando
+         * o bloqueio anterior já expirou ou quando não há falha há
+         * mais de 60 min (a maior duração de bloqueio) — ver
+         * [RepositorioAuth.registrarFalhaLogin]. Sem isso, 20 falhas
+         * acumuladas em qualquer período deixavam a conta travável
+         * por 60 min com uma única falha nova (DoS de conta por
+         * atacante lento: 1 tentativa/hora mantinha a vítima
+         * trancada indefinidamente).
+         */
+        const val JANELA_DECAIMENTO_FALHAS_MS: Long = 60L * 60 * 1000
     }
 
     // ------------------------------------------------------------------
@@ -404,8 +417,10 @@ class RepositorioAuth(private val banco: Banco) {
     /**
      * Até quando a conta está bloqueada (ms), ou null quando não há
      * bloqueio ativo. Linhas com bloqueio expirado não são apagadas
-     * aqui — o contador de falhas continua valendo (o próximo erro
-     * re-bloqueia pelo limiar já atingido).
+     * aqui — o contador só decai na próxima falha registrada (ver
+     * [registrarFalhaLogin]): expirar o bloqueio não apaga a linha,
+     * mas a próxima falha recomeça do zero em vez de re-bloquear
+     * pelo limiar já atingido.
      */
     fun bloqueioLoginAte(email: String): Long? = synchronized(banco.trava) {
         conn.prepareStatement(
@@ -425,23 +440,45 @@ class RepositorioAuth(private val banco: Banco) {
      * (ms) quando o limiar foi atingido, ou null quando ainda não há
      * bloqueio. A duração segue [LIMIARES_BLOQUEIO_LOGIN]: a cada
      * falha, o maior limiar já atingido vale — inclusive acima de 20
-     * falhas (cada erro renova os 60 min).
+     * falhas (cada erro renova os 60 min) — MAS só dentro da
+     * janela de atividade: o contador decai e recomeça do zero
+     * quando o bloqueio anterior já expirou ou quando não há falha
+     * há mais de [JANELA_DECAIMENTO_FALHAS_MS]. Sem o decaimento,
+     * falhas antigas contavam para sempre e uma única falha nova
+     * travava a conta por 60 min (DoS de conta por atacante lento).
      */
     fun registrarFalhaLogin(email: String): Long? = tx {
         val hash = hashEmailLogin(email)
         val agora = agora()
-        val falhasAntes = conn.prepareStatement(
-            "SELECT falhas FROM tentativas_login WHERE email_hash = ?"
+        // Linha existente (se houver): falhas, fim do bloqueio e
+        // última falha — tudo o que o decaimento precisa decidir.
+        val linha = conn.prepareStatement(
+            "SELECT falhas, bloqueado_ate, atualizado_em FROM tentativas_login WHERE email_hash = ?"
         ).use { stmt ->
             stmt.setString(1, hash)
-            stmt.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+            stmt.executeQuery().use { rs ->
+                if (rs.next()) Triple(rs.getInt(1), rs.getLong(2), rs.getLong(3)) else null
+            }
+        }
+        val falhasAntes = if (linha == null) {
+            0
+        } else {
+            val (falhas, bloqueadoAte, atualizadoEm) = linha
+            // Decaimento: o contador recomeça do zero quando o
+            // bloqueio anterior já expirou (bloqueado_ate no passado)
+            // ou quando a última falha é mais velha que a janela —
+            // falhas em rajada (minutos) continuam escalando 5/10/20
+            // normalmente; só o histórico antigo é descartado.
+            val decaiu = (bloqueadoAte > 0 && bloqueadoAte <= agora) ||
+                atualizadoEm <= agora - JANELA_DECAIMENTO_FALHAS_MS
+            if (decaiu) 0 else falhas
         }
         val falhas = falhasAntes + 1
         val duracao = LIMIARES_BLOQUEIO_LOGIN
             .filter { falhas >= it.first }
             .maxByOrNull { it.first }?.second
         val bloqueadoAte = if (duracao == null) 0L else agora + duracao
-        if (falhasAntes == 0) {
+        if (linha == null) {
             conn.prepareStatement(
                 "INSERT INTO tentativas_login (email_hash, falhas, bloqueado_ate, atualizado_em) " +
                     "VALUES (?, ?, ?, ?)"

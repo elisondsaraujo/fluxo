@@ -206,7 +206,8 @@ class SegurancaTest {
             stmt.executeUpdate()
         }
         assertNull(repoAuth.bloqueioLoginAte(email))
-        // O contador continua (o próximo erro re-bloqueia): o sucesso zera.
+        // A linha continua no banco até a próxima falha — é nela que o
+        // contador decai (ver `lockout decai apos expirar`): o sucesso zera.
         assertEquals(5, repoAuth.buscarTentativaLogin(email)!!.falhas)
         repoAuth.limparFalhasLogin(email)
         assertNull(repoAuth.buscarTentativaLogin(email))
@@ -216,6 +217,66 @@ class SegurancaTest {
         val linha = repoAuth.buscarTentativaLogin(email)!!
         assertEquals(Tokens.hash(email), linha.emailHash)
         assertFalse(linha.emailHash.contains("@"))
+    }
+
+    @Test
+    fun `lockout decai apos expirar - falha antiga nao re-bloqueia por 60 min`() {
+        val email = "vitima@exemplo.com"
+        repeat(20) { repoAuth.registrarFalhaLogin(email) }
+        assertEquals(20, repoAuth.buscarTentativaLogin(email)!!.falhas)
+        assertTrue(repoAuth.bloqueioLoginAte(email)!! - System.currentTimeMillis() in 59 * 60_000..60 * 60_000)
+        // Envelhece a linha no banco: bloqueio expirado há 61 min.
+        banco.conexao.prepareStatement(
+            "UPDATE tentativas_login SET bloqueado_ate = ?, atualizado_em = ?"
+        ).use { stmt ->
+            val passado = System.currentTimeMillis() - 61 * 60_000
+            stmt.setLong(1, passado)
+            stmt.setLong(2, passado)
+            stmt.executeUpdate()
+        }
+        assertNull(repoAuth.bloqueioLoginAte(email))
+        // Uma única falha nova NÃO trava por 60 min: o contador recomeçou.
+        assertNull(repoAuth.registrarFalhaLogin(email))
+        assertNull(repoAuth.bloqueioLoginAte(email))
+        assertEquals(1, repoAuth.buscarTentativaLogin(email)!!.falhas)
+    }
+
+    @Test
+    fun `lockout decai quando o bloqueio expira mesmo com falha recente`() {
+        val email = "vitima@exemplo.com"
+        repeat(5) { repoAuth.registrarFalhaLogin(email) }
+        assertNotNull(repoAuth.bloqueioLoginAte(email))
+        // Expira só o bloqueio (a última falha foi agora há pouco).
+        banco.conexao.prepareStatement(
+            "UPDATE tentativas_login SET bloqueado_ate = ?"
+        ).use { stmt ->
+            stmt.setLong(1, System.currentTimeMillis() - 1_000)
+            stmt.executeUpdate()
+        }
+        assertNull(repoAuth.bloqueioLoginAte(email))
+        // A próxima falha recomeça do zero — não re-bloqueia por 5 min.
+        assertNull(repoAuth.registrarFalhaLogin(email))
+        assertNull(repoAuth.bloqueioLoginAte(email))
+        assertEquals(1, repoAuth.buscarTentativaLogin(email)!!.falhas)
+    }
+
+    @Test
+    fun `lockout decai apos 60 min sem falha - contador recomeca do zero`() {
+        val email = "vitima@exemplo.com"
+        repeat(4) { repoAuth.registrarFalhaLogin(email) }
+        assertEquals(4, repoAuth.buscarTentativaLogin(email)!!.falhas)
+        assertNull(repoAuth.bloqueioLoginAte(email))
+        // Envelhece a última falha: 61 min sem tentativa.
+        banco.conexao.prepareStatement(
+            "UPDATE tentativas_login SET atualizado_em = ?"
+        ).use { stmt ->
+            stmt.setLong(1, System.currentTimeMillis() - 61 * 60_000)
+            stmt.executeUpdate()
+        }
+        // A 5ª falha NÃO bloqueia: as 4 antigas não contam mais.
+        assertNull(repoAuth.registrarFalhaLogin(email))
+        assertNull(repoAuth.bloqueioLoginAte(email))
+        assertEquals(1, repoAuth.buscarTentativaLogin(email)!!.falhas)
     }
 
     // ------------------------- 5. Revogar todas exceto a atual -------------------------
