@@ -65,6 +65,30 @@ de qualquer merge.
 | Demonstração | Dados isolados no navegador, sem chamadas a `/api/*` | Experiência guiada e mais completa |
 | Compartilhamento | Apenas cópia de link | Compartilhamento real com permissões (Fase 4) |
 
+### CSS mobile-first
+
+A folha de estilos (`src/main/resources/static/fluxo.css`) é
+**mobile-first**: a base descreve o celular — tela estreita, uma
+coluna, só o conteúdo essencial e alvos de toque de pelo menos
+44px — e cada breakpoint de largura mínima **acrescenta** o que a
+tela maior permite, nunca o contrário. Os pontos de virada foram
+escolhidos pelo conteúdo (onde o quadro começa a ficar apertado ou
+largo demais), não por modelo de aparelho:
+
+| Faixa | O que muda |
+| --- | --- |
+| Base (até 480px) | Celular: drawer sobreposto, coluna do quadro em ~84vw com espiada da próxima, escala de app móvel, modais quase em tela cheia |
+| `min-width: 481px` | Celular grande / tablet pequeno: coluna com largura fixa maior |
+| `min-width: 769px` | Tablet e notebook pequeno: escala de desktop, barra do quadro em uma linha, busca larga |
+| `min-width: 1025px` | Desktop: sidebar fixa ao lado do quadro |
+
+As únicas exceções com limite superior são o celular deitado
+(paisagem com altura até 500px, onde a altura manda) e
+`prefers-reduced-motion`. A refatoração para esta ordem não mudou
+o visual em nenhuma largura: os valores computados foram
+conferidos por script contra a folha anterior em 360/390/430/768/
+1024/1280/1440/1920px.
+
 ## Problema conhecido do login
 
 Ao criar conta, a tela pede um código de 6 dígitos que pode não
