@@ -477,6 +477,56 @@ async function api(caminho, metodo = "GET", corpo) {
 let usuarioAtual = null;
 let authConfig = { google: false, email: false };
 let emailEmVerificacao = "";
+const CHAVE_ULTIMO_ACESSO = "fluxo-ultimo-acesso";
+const CHAVE_ULTIMO_ACESSO_PENDENTE = "fluxo-ultimo-acesso-pendente";
+
+/** Guarda só o método ("google" ou "email") para a etiqueta
+    "Último acesso" — nunca e-mail, nome ou outro identificador. */
+function registrarUltimoAcesso(metodo) {
+  if (metodo !== "google" && metodo !== "email") return;
+  try { localStorage.setItem(CHAVE_ULTIMO_ACESSO, metodo); } catch (e) { /* sem storage */ }
+  atualizarUltimoAcesso();
+}
+
+function atualizarUltimoAcesso() {
+  let metodo = "";
+  try { metodo = localStorage.getItem(CHAVE_ULTIMO_ACESSO) || ""; } catch (e) { /* sem storage */ }
+  $("#ultimo-acesso-google").hidden = metodo !== "google";
+  $("#ultimo-acesso-email").hidden = metodo !== "email";
+  $("#btn-login-google").setAttribute(
+    "aria-label",
+    metodo === "google" ? "Continuar com Google, último acesso" : "Continuar com Google"
+  );
+  $("#btn-mostrar-email").setAttribute(
+    "aria-label",
+    metodo === "email" ? "Entrar com senha, último acesso" : "Entrar com senha"
+  );
+}
+
+function animarRevelacaoLogin(el) {
+  if (!el) return;
+  el.classList.remove("login-revelar");
+  void el.offsetWidth;
+  el.classList.add("login-revelar");
+}
+
+function mostrarAcoesLogin(focarEmail = false) {
+  $("#login-acoes").hidden = false;
+  $("#login-formulario-email").hidden = true;
+  $("#btn-mostrar-email").setAttribute("aria-expanded", "false");
+  atualizarUltimoAcesso();
+  animarRevelacaoLogin($("#login-acoes"));
+  if (focarEmail) $("#btn-mostrar-email").focus();
+}
+
+function mostrarFormularioEmail() {
+  $("#login-acoes").hidden = true;
+  $("#login-formulario-email").hidden = false;
+  $("#btn-mostrar-email").setAttribute("aria-expanded", "true");
+  mostrarErroLogin("");
+  animarRevelacaoLogin($("#login-formulario-email"));
+  $("#login-email").focus();
+}
 
 /** Chamadas de auth (sem token): o 401 aqui é erro de login, não expiração.
     O login/verificar devolvem a sessão em cookie HttpOnly — o fetch
@@ -505,11 +555,24 @@ function mostrarLogin() {
   mostrarPainelLogin("login");
 }
 
-function mostrarPainelLogin(nome) {
+function mostrarPainelLogin(nome, opcoes = {}) {
   for (const id of ["painel-login", "painel-criar-conta", "painel-verificar", "painel-esqueci", "painel-redefinir"]) {
     $("#" + id).hidden = id !== "painel-" + nome;
   }
   mostrarErroLogin("");
+  if (nome === "login") {
+    if (opcoes.mostrarFormularioEmail) {
+      $("#login-acoes").hidden = true;
+      $("#login-formulario-email").hidden = false;
+      $("#btn-mostrar-email").setAttribute("aria-expanded", "true");
+      atualizarUltimoAcesso();
+      animarRevelacaoLogin($("#login-formulario-email"));
+    } else {
+      mostrarAcoesLogin();
+    }
+  } else {
+    animarRevelacaoLogin($("#painel-" + nome));
+  }
 }
 
 function mostrarErroLogin(msg) {
@@ -559,6 +622,7 @@ async function iniciarApp() {
   $("#aviso-google").hidden = authConfig.google;
   $("#aviso-email").hidden = authConfig.email;
   if (erroHash) {
+    try { sessionStorage.removeItem(CHAVE_ULTIMO_ACESSO_PENDENTE); } catch (e) { /* sem storage */ }
     mostrarLogin();
     mostrarErroLogin(mensagemErroGoogle(erroHash, hash.get("provedor")));
     return;
@@ -566,6 +630,12 @@ async function iniciarApp() {
   try {
     // Sem cookie de sessão o /eu dá 401 e o api() mostra o login.
     const usuario = await api("/api/auth/eu");
+    try {
+      if (sessionStorage.getItem(CHAVE_ULTIMO_ACESSO_PENDENTE) === "google") {
+        registrarUltimoAcesso("google");
+      }
+      sessionStorage.removeItem(CHAVE_ULTIMO_ACESSO_PENDENTE);
+    } catch (e) { /* sem storage */ }
     entrarNoApp(usuario);
     await carregarQuadros();
   } catch (e) {
@@ -578,9 +648,10 @@ async function iniciarApp() {
 async function fazerLogin() {
   const email = $("#login-email").value.trim().toLowerCase();
   const senha = $("#login-senha").value;
-  if (!email || !senha) { mostrarErroLogin("Informe o e-mail e a senha."); return; }
+  if (!email || !senha) { mostrarErroLogin("Informe o e-mail e a senha"); return; }
   try {
     const sessao = await apiAuth("/api/auth/login", "POST", { email, senha });
+    registrarUltimoAcesso("email");
     entrarNoApp(sessao.usuario);
     await carregarQuadros();
   } catch (e) {
@@ -588,7 +659,7 @@ async function fazerLogin() {
       // E-mail não verificado: vai para a verificação (o login NÃO
       // reenvia código sozinho — o 403 orienta o botão "Reenviar código").
       emailEmVerificacao = email;
-      $("#texto-verificar").textContent = "Sua conta ainda não foi verificada. Digite o código de 6 dígitos enviado para " + email + " ou peça outro código.";
+      $("#texto-verificar").textContent = "Sua conta ainda não foi verificada. Digite o código de 6 dígitos enviado para " + email + " ou peça outro código";
       mostrarPainelLogin("verificar");
     } else {
       mostrarErroLogin(e.message || "Não foi possível entrar.");
@@ -600,21 +671,22 @@ async function criarConta() {
   const nome = $("#cadastro-nome").value.trim();
   const email = $("#cadastro-email").value.trim().toLowerCase();
   const senha = $("#cadastro-senha").value;
-  if (!email || !senha) { mostrarErroLogin("Informe o e-mail e a senha."); return; }
+  if (!email || !senha) { mostrarErroLogin("Informe o e-mail e a senha"); return; }
   try {
     await apiAuth("/api/auth/registrar", "POST", { email, senha, nome: nome || undefined });
     emailEmVerificacao = email;
-    $("#texto-verificar").textContent = "Enviamos um código de 6 dígitos para " + email + ". Digite-o abaixo para verificar sua conta.";
+    $("#texto-verificar").textContent = "Enviamos um código de 6 dígitos para " + email + ". Digite-o abaixo para verificar sua conta";
     mostrarPainelLogin("verificar");
-    toast("Conta criada. Verifique o código no seu e-mail.");
+    toast("Conta criada. Verifique o código no seu e-mail");
   } catch (e) { mostrarErroLogin(e.message || "Não foi possível criar a conta."); }
 }
 
 async function verificarCodigo() {
   const codigo = $("#codigo-verificacao").value.trim();
-  if (codigo.length !== 6) { mostrarErroLogin("Digite o código de 6 dígitos."); return; }
+  if (codigo.length !== 6) { mostrarErroLogin("Digite o código de 6 dígitos"); return; }
   try {
     const sessao = await apiAuth("/api/auth/verificar", "POST", { email: emailEmVerificacao, codigo });
+    registrarUltimoAcesso("email");
     entrarNoApp(sessao.usuario);
     await carregarQuadros();
   } catch (e) { mostrarErroLogin(e.message || "Código inválido ou expirado."); }
@@ -623,17 +695,17 @@ async function verificarCodigo() {
 async function reenviarCodigo() {
   try {
     await apiAuth("/api/auth/reenviar-codigo", "POST", { email: emailEmVerificacao });
-    toast("Novo código enviado.");
+    toast("Novo código enviado");
   } catch (e) { mostrarErroLogin(e.message || "Não foi possível reenviar o código."); }
 }
 
 async function pedirRedefinicao() {
   const email = $("#esqueci-email").value.trim().toLowerCase();
-  if (!email) { mostrarErroLogin("Informe o e-mail da conta."); return; }
+  if (!email) { mostrarErroLogin("Informe o e-mail da conta"); return; }
   try {
     await apiAuth("/api/auth/esqueci-senha", "POST", { email });
     emailEmVerificacao = email;
-    $("#texto-redefinir").textContent = "Se a conta existir, enviamos um código de 6 dígitos para " + email + ". Digite-o abaixo com a senha nova.";
+    $("#texto-redefinir").textContent = "Se a conta existir, enviamos um código de 6 dígitos para " + email + ". Digite-o abaixo com a senha nova";
     mostrarPainelLogin("redefinir");
   } catch (e) { mostrarErroLogin(e.message || "Não foi possível enviar o código."); }
 }
@@ -641,11 +713,11 @@ async function pedirRedefinicao() {
 async function redefinirSenha() {
   const codigo = $("#redefinir-codigo").value.trim();
   const novaSenha = $("#redefinir-senha").value;
-  if (codigo.length !== 6 || !novaSenha) { mostrarErroLogin("Informe o código e a senha nova."); return; }
+  if (codigo.length !== 6 || !novaSenha) { mostrarErroLogin("Informe o código e a senha nova"); return; }
   try {
     await apiAuth("/api/auth/redefinir-senha", "POST", { email: emailEmVerificacao, codigo, novaSenha });
-    mostrarPainelLogin("login");
-    toast("Senha redefinida. Entre com a senha nova.");
+    mostrarPainelLogin("login", { mostrarFormularioEmail: true });
+    toast("Senha redefinida. Entre com a senha nova");
   } catch (e) { mostrarErroLogin(e.message || "Não foi possível redefinir a senha."); }
 }
 
@@ -1552,7 +1624,7 @@ async function abrirPainelNotificacoes(ev) {
   }
   document.body.appendChild(menu);
   const r = botao.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(r.right - 300, window.innerWidth - 316)) + "px";
+  limitarEsquerdaMenu(menu, r.right - menu.offsetWidth);
   limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
@@ -1659,6 +1731,14 @@ function limitarTopoMenu(menu, r) {
   menu.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - altura - 8)) + "px";
 }
 
+/* Idem na horizontal: o clamp usa a largura real do menu (antes cada
+   menu assumia 200/220px e, no celular, menu mais largo que isso
+   saía pela direita). No desktop o resultado é o mesmo de antes. */
+function limitarEsquerdaMenu(menu, desejado) {
+  const largura = menu.offsetWidth || 0;
+  menu.style.left = Math.max(8, Math.min(desejado, window.innerWidth - largura - 8)) + "px";
+}
+
 function abrirMenuColuna(ev, coluna) {
   ev.stopPropagation();
   fecharMenu();
@@ -1713,7 +1793,7 @@ function abrirMenuColuna(ev, coluna) {
 
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
-  menu.style.left = Math.min(r.left, window.innerWidth - 220) + "px";
+  limitarEsquerdaMenu(menu, r.left);
   limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
@@ -1799,7 +1879,7 @@ function abrirMenuCartao(ev, cartao) {
 
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(r.right - 200, window.innerWidth - 216)) + "px";
+  limitarEsquerdaMenu(menu, r.right - menu.offsetWidth);
   limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
@@ -1828,7 +1908,7 @@ function abrirMenuPerfil(ev) {
 
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
-  menu.style.left = Math.min(r.left, window.innerWidth - 216) + "px";
+  limitarEsquerdaMenu(menu, r.left);
   menu.style.bottom = (window.innerHeight - r.top + 8) + "px";
   menuAberto = menu;
 }
@@ -1889,7 +1969,7 @@ function abrirMenuMais(ev) {
 
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(r.right - 200, window.innerWidth - 216)) + "px";
+  limitarEsquerdaMenu(menu, r.right - menu.offsetWidth);
   limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
@@ -2962,7 +3042,16 @@ $("#btn-tema-escuro-modal").addEventListener("click", () => aplicarTema("escuro"
 $("#btn-menu-lateral").addEventListener("click", abrirSidebar);
 $("#fundo-sidebar").addEventListener("click", fecharSidebar);
 
-$("#btn-login-google").addEventListener("click", () => { location.href = "/api/auth/google"; });
+$("#btn-login-google").addEventListener("click", () => {
+  // Só vira "último acesso" depois que a sessão do Google é confirmada.
+  try { sessionStorage.setItem(CHAVE_ULTIMO_ACESSO_PENDENTE, "google"); } catch (e) { /* sem storage */ }
+  location.href = "/api/auth/google";
+});
+$("#btn-mostrar-email").addEventListener("click", mostrarFormularioEmail);
+$("#btn-voltar-acoes-login").addEventListener("click", () => {
+  mostrarErroLogin("");
+  mostrarAcoesLogin(true);
+});
 $("#btn-login-email").addEventListener("click", fazerLogin);
 $("#btn-ver-demonstracao").addEventListener("click", entrarDemonstracao);
 $("#login-email").addEventListener("keydown", (ev) => { if (ev.key === "Enter") fazerLogin(); });
@@ -2983,6 +3072,16 @@ $("#btn-voltar-login-2").addEventListener("click", () => mostrarPainelLogin("log
 $("#btn-voltar-login-3").addEventListener("click", () => mostrarPainelLogin("login"));
 $("#btn-voltar-login-4").addEventListener("click", () => mostrarPainelLogin("login"));
 $("#btn-perfil").addEventListener("click", abrirMenuPerfil);
+
+/* Placeholder da busca: no celular o texto longo cortava ("Busc");
+   "Buscar" cabe. No desktop o placeholder original fica. */
+const buscaPlaceholderOriginal = buscaEl.placeholder;
+const buscaEstreita = window.matchMedia("(max-width: 768px)");
+function ajustarPlaceholderBusca() {
+  buscaEl.placeholder = buscaEstreita.matches ? "Buscar" : buscaPlaceholderOriginal;
+}
+ajustarPlaceholderBusca();
+if (buscaEstreita.addEventListener) buscaEstreita.addEventListener("change", ajustarPlaceholderBusca);
 
 buscaEl.addEventListener("input", aplicarBusca);
 $("#btn-limpar-busca").addEventListener("click", () => { limparBusca(); buscaEl.focus(); });

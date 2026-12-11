@@ -755,68 +755,189 @@
   }
   .toast .fechar:hover { background: var(--hover); color: var(--color-text-primary); }
 
-  /* ---------- Tela de login ---------- */
+  /* ---------- Tela de login ----------
+     Primeira tela sem cartão e sem formulário, sobre o fundo original:
+     bloco centralizado vertical e horizontalmente no meio da tela.
+     O painel de vidro escuro só aparece nos formulários, onde ele
+     protege a leitura dos campos sobre a imagem. */
   .tela-login {
     position: fixed; inset: 0; z-index: 100;
-    display: flex; align-items: center; justify-content: center;
-    padding: 16px; overflow-y: auto;
+    display: block;
+    overflow-y: auto; overscroll-behavior: contain;
+    padding:
+      max(24px, env(safe-area-inset-top))
+      max(24px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom))
+      max(24px, env(safe-area-inset-left));
   }
-  .login-cartao {
-    width: min(400px, 100%);
-    background: var(--color-surface-dark);
-    -webkit-backdrop-filter: blur(var(--blur-glass)); backdrop-filter: blur(var(--blur-glass));
-    border: 1px solid var(--borda-vidro); border-radius: var(--radius-lg);
-    box-shadow: var(--sombra-painel); padding: 28px 24px;
+  .login-conteudo {
+    width: min(400px, 100%); min-height: 100%;
+    display: flex; flex-direction: column; justify-content: center;
+    margin: 0 auto;
+    animation: login-entrada 0.32s cubic-bezier(.22, 1, .36, 1) both;
   }
-  .login-marca { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; margin-bottom: 4px; }
-  .login-sub { color: var(--color-text-secondary); font-size: 14px; margin-bottom: 20px; }
-  .login-cartao h2 { font-size: 18px; margin-bottom: 4px; }
-  .login-cartao label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
-  .login-cartao input[type="email"], .login-cartao input[type="password"], .login-cartao input[type="text"] {
-    width: 100%; padding: 11px 12px; border-radius: var(--radius-sm);
-    border: 1px solid var(--campo-borda); background: var(--campo-bg);
-    color: var(--color-text-primary); font-size: 16px; outline: none;
+  .login-marca {
+    display: flex; align-items: flex-end; justify-content: center; gap: 12px;
+    margin-bottom: clamp(36px, 6vh, 52px);
+    color: #2d1e16; font-size: 32px; font-weight: 650; line-height: 1;
+    letter-spacing: -0.02em;
+    text-shadow: 0 1px 18px rgba(255, 241, 224, 0.42);
   }
-  .login-cartao input:focus { border-color: var(--color-primary); }
-  .btn-google {
-    width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
-    padding: 11px; border-radius: var(--radius-sm); border: 1px solid var(--campo-borda);
-    background: var(--color-surface-glass); color: var(--color-text-primary);
-    font-size: 15px; font-weight: 600; cursor: pointer;
+  .login-marca .logo { height: 38px; gap: 5px; }
+  .login-marca .logo i { width: 8px; background: #2d1e16; }
+  .login-marca .logo i:nth-child(1) { height: 18px; }
+  .login-marca .logo i:nth-child(2) { height: 27px; }
+  .login-marca .logo i:nth-child(3) { height: 38px; background: var(--color-primary); }
+
+  .login-acoes { display: flex; flex-direction: column; gap: 12px; }
+  .login-acao-wrap, .login-demo-wrap { position: relative; }
+  .login-acao {
+    width: 100%; min-height: 52px;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 12px 24px; border-radius: 999px;
+    font-size: 16px; font-weight: 600; line-height: 1.2;
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
   }
-  .btn-google:hover:not(:disabled) { background: var(--hover-forte); }
-  .btn-google:disabled { opacity: 0.5; cursor: not-allowed; }
-  .login-divisor { display: flex; align-items: center; gap: 10px; color: var(--color-text-secondary); font-size: 12px; margin: 18px 0; }
-  .login-divisor::before, .login-divisor::after { content: ""; flex: 1; height: 1px; background: var(--borda-vidro); }
-  .login-links { display: flex; justify-content: space-between; margin-top: 16px; }
-  .login-links button { background: none; border: none; color: var(--color-primary); font-size: 14px; font-weight: 600; cursor: pointer; padding: 4px 0; }
+  .login-acao svg { flex: 0 0 auto; }
+  .login-acao-google {
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    background: #fffaf3; color: #2d1e16;
+    box-shadow: 0 10px 28px rgba(74, 35, 12, 0.18);
+  }
+  .login-acao-google:hover:not(:disabled) { background: #fff3e2; }
+  .login-acao-google:disabled { opacity: 0.58; cursor: not-allowed; }
+  /* Senha é só o nome em branco: sem pílula, sem vidro/película,
+     sem fundo e sem sombra de caixa. A sombra de texto é só leitura
+     sobre o fundo original. */
+  .login-senha-wrap {
+    position: relative; width: fit-content; max-width: 100%;
+    margin: 0 auto;
+  }
+  .login-entrar-senha {
+    min-height: 44px; padding: 10px 16px;
+    border: none; background: transparent; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    color: #fff; font-size: 16px; font-weight: 600; line-height: 1.2;
+    text-align: center; cursor: pointer;
+    text-shadow: 0 1px 12px rgba(45, 30, 22, 0.55);
+  }
+  .login-entrar-senha:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .login-senha-wrap .login-ultimo-acesso { right: -14px; }
+  .login-acao-demo {
+    border: 1px solid rgba(45, 30, 22, 0.34);
+    background: rgba(255, 241, 224, 0.28); color: #2d1e16;
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+  .login-acao-demo:hover { background: rgba(255, 241, 224, 0.44); }
+  .login-acao:focus-visible, .login-rodape a:focus-visible {
+    outline: 2px solid #2d1e16; outline-offset: 3px;
+  }
+  .login-entrar-senha:focus-visible {
+    outline: 2px solid #fff; outline-offset: 2px;
+    text-decoration: underline; text-underline-offset: 4px;
+  }
+  .login-formulario .login-voltar:focus-visible,
+  .login-formulario .login-links button:focus-visible {
+    outline: 2px solid var(--color-primary); outline-offset: 3px;
+  }
+  .login-ultimo-acesso {
+    position: absolute; top: 0; right: 18px; z-index: 1;
+    transform: translateY(-50%);
+    padding: 4px 9px; border-radius: 999px;
+    background: #211712; color: #fff7ed;
+    font-size: 11px; font-weight: 600; line-height: 1.25;
+    pointer-events: none; white-space: nowrap;
+  }
+  .login-demo-nota {
+    margin-top: 8px; text-align: center;
+    color: #3b2412; font-size: 13px; font-weight: 550; line-height: 1.4;
+    text-shadow: 0 1px 14px rgba(255, 241, 224, 0.42);
+  }
+  .login-acoes .login-aviso-acao {
+    margin: -4px 8px 0; text-align: center;
+    color: #3b2412; font-weight: 600;
+    text-shadow: 0 1px 14px rgba(255, 241, 224, 0.42);
+  }
+
+  .login-formulario {
+    padding: 24px;
+    border: 1px solid rgba(255, 241, 224, 0.16); border-radius: 20px;
+    background: rgba(45, 30, 22, 0.88); color: #fff7ed;
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    box-shadow: 0 16px 40px rgba(74, 35, 12, 0.24);
+  }
+  .login-formulario h2 { font-size: 20px; font-weight: 650; line-height: 1.25; }
+  .login-formulario label {
+    display: block; margin: 16px 0 6px;
+    color: rgba(255, 247, 237, 0.86); font-size: 13px; font-weight: 600;
+  }
+  .login-formulario input[type="email"],
+  .login-formulario input[type="password"],
+  .login-formulario input[type="text"] {
+    width: 100%; min-height: 52px; padding: 12px 14px;
+    border: 1px solid rgba(255, 241, 224, 0.22); border-radius: 14px;
+    background: rgba(255, 255, 255, 0.09); color: #fff7ed;
+    font-size: 16px; outline: none;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+  }
+  .login-formulario input::placeholder { color: rgba(255, 247, 237, 0.52); }
+  .login-formulario input:focus {
+    border-color: var(--color-primary); background: rgba(255, 255, 255, 0.13);
+  }
+  .login-enviar {
+    width: 100%; min-height: 52px; margin-top: 20px;
+    border-radius: 999px; font-size: 16px; font-weight: 650;
+    background: var(--color-primary); color: #2d1e16;
+  }
+  .login-enviar:hover { background: #fbbf24; }
+  .login-links {
+    display: flex; justify-content: space-between; gap: 16px; margin-top: 8px;
+  }
+  .login-links button, .login-voltar {
+    min-height: 44px; padding: 8px 2px;
+    border: none; background: none; cursor: pointer;
+    font-size: 14px; font-weight: 600;
+  }
+  .login-links button { color: #fbbf24; }
   .login-links button:hover { text-decoration: underline; }
+  .login-voltar { color: rgba(255, 247, 237, 0.76); }
+  .login-voltar:hover { color: #fff7ed; }
+  .login-voltar-topo { margin: -8px 0 4px -2px; }
+  .login-aviso {
+    margin-top: 10px; color: rgba(255, 247, 237, 0.78);
+    font-size: 13px; line-height: 1.5;
+  }
   .login-erro {
-    display: none; background: rgba(235, 90, 70, 0.18); border: 1px solid rgba(235, 90, 70, 0.5);
-    color: #ffb4a8; border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; margin-top: 12px;
+    display: none; margin-top: 12px; padding: 12px 14px;
+    border: 1px solid rgba(255, 180, 168, 0.42); border-radius: 14px;
+    background: rgba(105, 31, 24, 0.92); color: #ffe4dc;
+    font-size: 14px; line-height: 1.45;
   }
   .login-erro.visivel { display: block; }
-  .login-aviso { font-size: 12px; color: var(--color-text-secondary); margin-top: 8px; line-height: 1.5; }
-  .login-rodape { text-align: center; margin-top: 18px; font-size: 13px; color: var(--color-text-secondary); }
-  .login-rodape a { color: var(--color-text-secondary); text-decoration: none; }
-  .login-rodape a:hover { color: var(--color-text-primary); text-decoration: underline; }
-  .login-voltar { background: none; border: none; color: var(--color-text-secondary); font-size: 13px; cursor: pointer; padding: 0; margin-top: 14px; }
-  .login-voltar:hover { color: var(--color-text-primary); }
+  .login-rodape {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    margin-top: 20px; color: #3b2412; font-size: 13px; font-weight: 550;
+    text-shadow: 0 1px 14px rgba(255, 241, 224, 0.42);
+  }
+  .login-rodape a {
+    display: inline-flex; align-items: center; min-height: 44px;
+    color: inherit; text-decoration: none;
+  }
+  .login-rodape a:hover { text-decoration: underline; }
+  .login-revelar { animation: login-revelar 0.24s cubic-bezier(.22, 1, .36, 1) both; }
+  @keyframes login-entrada {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes login-revelar {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 
   /* ---------- Modo demonstração (só frontend) ---------- */
   /* O fundo do app não muda aqui: a demonstração usa o mesmo fundo
      de bolhas/mármore laranja já embutido nesta página. */
-  .btn-demo {
-    width: 100%; margin-top: 4px; padding: 12px 16px;
-    border-radius: 9999px; cursor: pointer;
-    font-size: 15px; font-weight: 700; color: #fff;
-    background: rgba(60, 35, 20, 0.55);
-    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-  }
-  .btn-demo:hover { background: rgba(60, 35, 20, 0.72); }
-  .btn-demo:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
   .app.modo-demonstracao #nav-config { display: none; }
   .app.modo-demonstracao label[for="campo-anexo"] { display: none; }
 
@@ -1102,4 +1223,563 @@ html[data-theme="escuro"] .cartao.selecionado .cartao-meta { color: rgba(253, 24
     transition-duration: 0.01ms !important;
   }
   .nav-destaque, .nav-destaque-interno { transition: none !important; }
+}
+
+/* ================= Escala mobile (correção) =================
+   Desktop NÃO muda: tudo aqui vive em max-width 768px/480px.
+   O desktop estava aprovado; no celular a mesma escala (busca de
+   64px, título de cartão de 40px, navegação de 19px, drawer de
+   204px com paddings grandes) lia "exagerado de grande": itens do
+   drawer enormes, wordmark apagada, placeholder da busca cortado
+   ("Busc") e títulos gigantes. Aqui a escala cai para o tamanho
+   de app móvel: corpo 15px, títulos 16–22px, alvos de toque
+   >= 44px, coluna ~85vw com snap e safe-area respeitada.
+   Login novo, fundo original e movimento leve ficam como estão. */
+@media (max-width: 768px) {
+  body { font-size: 15px; }
+  /* Inputs a 16px: sem zoom automático ao focar no iOS. */
+  input, textarea, select { font-size: 16px; }
+
+  /* --- Drawer (sidebar) --- */
+  .sidebar {
+    width: min(300px, 85vw);
+    padding:
+      calc(20px + env(safe-area-inset-top))
+      12px
+      calc(20px + env(safe-area-inset-bottom))
+      calc(12px + env(safe-area-inset-left));
+    gap: 4px;
+  }
+  .marca { padding: 4px 8px 12px; font-size: 18px; gap: 8px; }
+  /* Wordmark sólida no drawer (no desktop ela é fantasma de propósito). */
+  .marca .wordmark,
+  html[data-theme="claro"] .marca .wordmark {
+    font-size: 22px; font-weight: 650; color: var(--color-text-primary);
+  }
+  .sidebar .logo { height: 28px; gap: 5px; }
+  .sidebar .logo i { width: 7px; }
+  .sidebar .logo i:nth-child(1) { height: 15px; }
+  .sidebar .logo i:nth-child(2) { height: 21px; }
+  .sidebar .logo i:nth-child(3) { height: 28px; }
+  .nav { margin-top: 16px; gap: 4px; }
+  .nav-item {
+    font-size: 16px; padding: 12px; min-height: 48px;
+    gap: 10px; border-radius: 12px;
+  }
+  .nav-item .icone { width: 24px; height: 24px; }
+  .nav-item .icone svg { width: 20px; height: 20px; }
+  .sidebar-rodape { gap: 12px; padding: 0; }
+  .tema-toggle button { width: 46px; height: 44px; }
+  .tema-toggle button svg { width: 20px; height: 20px; }
+  .perfil { font-size: 15px; min-height: 48px; padding: 6px 8px; }
+  .perfil .avatar { width: 34px; height: 34px; font-size: 12px; }
+
+  /* --- Barra superior: ~56px no total --- */
+  .navbar {
+    padding: calc(8px + env(safe-area-inset-top)) 12px 0;
+    gap: 8px;
+  }
+  .busca { height: 48px; padding: 0 14px; gap: 8px; }
+  .busca .icone-busca svg { width: 20px; height: 20px; }
+  .busca input { font-size: 16px; }
+  .busca .limpar-busca { min-width: 44px; min-height: 44px; margin-right: -10px; }
+  .resultados-busca button { font-size: 15px; padding: 12px 10px; min-height: 44px; }
+  .btn-circulo { width: 44px; height: 44px; font-size: 20px; }
+  .btn-circulo svg { width: 20px; height: 20px; }
+  #btn-notificacoes { margin-left: 0; }
+  .btn-menu-lateral { width: 44px; height: 44px; }
+
+  /* --- Barra do quadro --- */
+  .barra-quadro { margin: 8px 12px 0; padding: 8px 10px; gap: 8px; }
+  #area-nome-quadro { margin-right: 0; min-height: 44px; }
+  .seletor-quadro { font-size: 20px; }
+  #area-nome-quadro input { font-size: 18px; }
+  .barra-quadro .btn { font-size: 14px; padding: 10px 12px; min-height: 44px; }
+  .barra-quadro .cor-dot { width: 28px; height: 28px; }
+  .cores { gap: 8px; }
+
+  /* --- Quadro e colunas: ~85vw com snap --- */
+  .quadro {
+    padding: 10px 12px;
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    gap: 12px;
+    scroll-snap-type: x proximity;
+    scroll-padding-left: 12px;
+  }
+  .coluna {
+    width: min(85vw, 320px); min-width: min(85vw, 320px);
+    flex: 0 0 min(85vw, 320px);
+    border-radius: 20px;
+    scroll-snap-align: start;
+  }
+  .nova-lista { width: min(85vw, 320px); min-width: min(85vw, 320px); border-radius: 20px; }
+  .btn-adicionar-lista {
+    min-width: 0; min-height: 48px; padding: 14px 16px;
+    font-size: 15px; border-radius: 20px; scroll-snap-align: start;
+  }
+  .coluna-cabecalho { padding: 14px 14px 10px; }
+  .coluna.ativa .coluna-cabecalho { margin: 10px 10px 0; padding: 6px 12px; }
+  .coluna-titulo { font-size: 16px; }
+  .coluna-titulo input { font-size: 16px; }
+  .contador { width: 24px; height: 24px; line-height: 24px; font-size: 12px; }
+  .coluna-cabecalho .btn-menu { margin-left: 4px; }
+  .btn-menu { min-width: 44px; min-height: 44px; padding: 10px; }
+  .lista-cartoes { padding: 2px 10px; gap: 8px; }
+  .coluna-vazia { font-size: 14px; padding: 18px 12px; min-height: 60px; }
+
+  /* --- Cartão --- */
+  .cartao { padding: 14px; }
+  .cartao-titulo { font-size: 16px; line-height: 1.3; }
+  .cartao-meta { font-size: 12px; gap: 8px; margin-top: 6px; }
+  .etiqueta { font-size: 11px; padding: 5px 8px; }
+  .cartao-menu { min-width: 44px; min-height: 44px; padding: 10px; margin: -6px -10px -6px 0; }
+  .rodape-coluna { padding: 8px 10px 10px; }
+  .btn-adicionar-cartao { min-height: 44px; padding: 0 12px; font-size: 14px; }
+  .compositor textarea { font-size: 16px; }
+
+  /* --- Visão em lista / arquivados / estados vazios --- */
+  .lista-visao {
+    padding: 12px;
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+  .lista-grupo { padding: 10px; }
+  .lista-linha { font-size: 15px; padding: 12px; min-height: 48px; }
+  .vazio, .busca-vazia, .painel-arquivados {
+    padding: 24px 18px; margin-left: 12px; margin-right: 12px;
+  }
+  .vazio h2, .busca-vazia h2, .painel-arquivados h2 { font-size: 20px; }
+  .vazio p, .busca-vazia p, .painel-arquivados p { font-size: 15px; }
+  .arquivado-linha, .arquivado-cartao-linha { font-size: 15px; padding: 12px; }
+
+  /* --- Alternador de visão, menus --- */
+  .alternador-visao { padding: 4px; border-radius: 16px; }
+  .alternador-visao button { width: 48px; height: 44px; }
+  .alternador-visao button svg { width: 20px; height: 20px; }
+  .menu { min-width: 180px; max-width: calc(100vw - 24px); }
+  .menu button { font-size: 15px; padding: 12px; min-height: 44px; }
+
+  /* --- Modais quase tela cheia --- */
+  .modal-fundo {
+    padding:
+      max(12px, env(safe-area-inset-top))
+      8px
+      max(12px, env(safe-area-inset-bottom));
+  }
+  .modal {
+    width: 100%; max-height: calc(100dvh - 24px);
+    padding: 20px; border-radius: 20px;
+  }
+  .modal h2 { font-size: 18px; }
+  .modal p { font-size: 15px; }
+  .modal input[type="text"], .modal textarea, .modal select,
+  .modal input[type="date"], .config-bloco input[type="password"] {
+    font-size: 16px; padding: 12px;
+  }
+  #campo-titulo { font-size: 18px; }
+  .modal-acoes .btn { min-height: 48px; padding: 12px 16px; font-size: 15px; }
+  .subtarefa, .comentario, .anexo { font-size: 15px; }
+  .subtarefa { min-height: 44px; }
+  .subtarefa input[type="checkbox"] { width: 20px; height: 20px; }
+  .btn-remover { min-width: 44px; min-height: 44px; padding: 10px; }
+  .btn-mini { min-height: 44px; padding: 10px 12px; font-size: 14px; }
+  .descricao-preview { font-size: 15px; }
+
+  /* --- Toasts --- */
+  .toasts {
+    left: 12px; right: 12px; max-width: none;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .toast { font-size: 15px; padding: 12px 16px; border-radius: 16px; gap: 10px; }
+  .toast .fechar { min-width: 44px; min-height: 44px; padding: 10px; margin: -8px -10px -8px 0; }
+}
+
+/* Celular estreito: respiros um pouco menores, mesma escala. */
+@media (max-width: 480px) {
+  .navbar { padding-left: 10px; padding-right: 10px; }
+  .barra-quadro { margin-left: 10px; margin-right: 10px; }
+  .quadro { padding-left: 10px; padding-right: 10px; scroll-padding-left: 10px; }
+  .lista-visao { padding-left: 10px; padding-right: 10px; }
+  .vazio, .busca-vazia, .painel-arquivados { margin-left: 10px; margin-right: 10px; }
+  .seletor-quadro { font-size: 20px; }
+}
+
+/* ================= Passe mobile completo =================
+   Pedido do dono: TODAS as telas com dimensões de celular, e o
+   interior do app (depois de logar) ainda lia grande demais após a
+   primeira correção. Este bloco vem DEPOIS da escala mobile e
+   compacta com rigor de app nativo em 360/390/430px: corpo 14px,
+   cartão 15px, controles de 44px, paddings de 12–16px, nada
+   herdando tamanho de desktop. Desktop intocado: tudo vive em
+   max-width 768px/480px (e paisagem baixa de celular). Login
+   aprovado, fundo original, identidade e movimento leve ficam. */
+@media (max-width: 768px) {
+  body { font-size: 14px; }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+
+  /* --- Botões em geral: alvo de 44px, texto de celular --- */
+  .btn { font-size: 14px; min-height: 44px; padding: 10px 14px; border-radius: 12px; }
+  .btn-mini { min-height: 44px; padding: 8px 12px; font-size: 13px; }
+
+  /* --- Drawer menor e mais denso --- */
+  .sidebar {
+    width: min(272px, 80vw);
+    overflow-y: auto;
+    padding:
+      calc(16px + env(safe-area-inset-top))
+      10px
+      calc(16px + env(safe-area-inset-bottom))
+      calc(10px + env(safe-area-inset-left));
+  }
+  .marca { padding: 2px 8px 10px; font-size: 16px; }
+  .marca .wordmark, html[data-theme="claro"] .marca .wordmark { font-size: 20px; }
+  .sidebar .logo { height: 24px; }
+  .sidebar .logo i:nth-child(1) { height: 13px; }
+  .sidebar .logo i:nth-child(2) { height: 18px; }
+  .sidebar .logo i:nth-child(3) { height: 24px; }
+  .nav { margin-top: 10px; gap: 2px; }
+  .nav-item { font-size: 15px; padding: 10px 12px; min-height: 44px; gap: 10px; }
+  .nav-item .icone { width: 22px; height: 22px; }
+  .nav-item .icone svg { width: 19px; height: 19px; }
+  .sidebar-rodape { gap: 10px; }
+  .tema-toggle button { width: 42px; height: 40px; }
+  .tema-toggle button svg { width: 19px; height: 19px; }
+  .perfil { font-size: 14px; min-height: 44px; padding: 5px 8px; gap: 8px; }
+  .perfil .avatar { width: 32px; height: 32px; font-size: 11px; }
+
+  /* --- Barra superior compacta --- */
+  .navbar {
+    padding:
+      calc(8px + env(safe-area-inset-top))
+      calc(12px + env(safe-area-inset-right))
+      0
+      calc(12px + env(safe-area-inset-left));
+    gap: 6px;
+  }
+  .busca { height: 44px; padding: 0 8px 0 14px; gap: 8px; }
+  .busca .icone-busca svg { width: 19px; height: 19px; }
+  .busca input { font-size: 16px; }
+  .busca .limpar-busca { min-width: 44px; min-height: 44px; margin-right: -6px; font-size: 18px; }
+  .btn-circulo { width: 44px; height: 44px; font-size: 19px; }
+  .btn-circulo svg { width: 20px; height: 20px; }
+  .btn-menu-lateral { width: 44px; height: 44px; font-size: 17px; }
+  .bolinha { width: 12px; height: 12px; top: 2px; right: 2px; }
+  /* Resultados em largura de tela (a busca em si é estreita). */
+  .resultados-busca {
+    position: fixed;
+    left: calc(12px + env(safe-area-inset-left));
+    right: calc(12px + env(safe-area-inset-right));
+    top: calc(60px + env(safe-area-inset-top));
+    max-height: min(320px, 55dvh);
+    border-radius: 16px; padding: 6px;
+  }
+  .resultados-busca button { font-size: 14px; padding: 10px 12px; min-height: 44px; }
+  .resultados-busca .rotulo { font-size: 11px; padding: 8px 12px 2px; }
+
+  /* --- Barra do quadro: duas linhas enxutas ---
+     Linha 1: nome do quadro + Compartilhar + Mais.
+     Linha 2: cores rolando na horizontal + cor personalizada. */
+  .barra-quadro {
+    margin: 8px 12px 0; padding: 6px 8px 6px 14px;
+    gap: 4px 6px; border-radius: 18px;
+  }
+  #area-nome-quadro {
+    order: 1; flex: 1 1 auto; min-width: 0; min-height: 44px; margin-right: 0;
+  }
+  /* O <select> real é #seletor-quadros (a classe .seletor-quadro do
+     CSS base nunca foi aplicada a ele). */
+  #seletor-quadros {
+    appearance: none; -webkit-appearance: none;
+    background: transparent; border: none; outline: none;
+    font-size: 17px; font-weight: 700; color: var(--color-text-primary);
+    width: 100%; min-width: 0; min-height: 44px; padding: 4px 0;
+    text-overflow: ellipsis; cursor: pointer;
+  }
+  #area-nome-quadro input { font-size: 16px; width: 100%; max-width: 100%; min-height: 44px; }
+  #btn-compartilhar { order: 2; }
+  #btn-mais { order: 3; }
+  .barra-quadro .btn {
+    font-size: 14px; padding: 8px 10px; min-height: 44px; min-width: 44px;
+    border-radius: 12px;
+  }
+  .barra-quadro .spacer, .barra-quadro .divisor-vertical { display: none; }
+  .cores {
+    order: 4; flex: 1 1 auto; min-width: 0;
+    gap: 8px; flex-wrap: nowrap; overflow-x: auto;
+    padding: 4px 2px; scrollbar-width: none;
+  }
+  .cores::-webkit-scrollbar { display: none; }
+  .barra-quadro .cor-dot, #btn-cor-personalizada {
+    width: 32px; height: 32px; flex-shrink: 0; font-size: 15px;
+  }
+  #btn-cor-personalizada { order: 5; margin-left: 0; align-self: center; }
+
+  /* --- Quadro, colunas e cartões densos --- */
+  .quadro {
+    padding: 10px 12px;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    gap: 10px; scroll-padding-left: 12px;
+  }
+  .coluna, .nova-lista {
+    width: min(84vw, 320px); min-width: min(84vw, 320px);
+    flex: 0 0 min(84vw, 320px);
+    border-radius: 18px;
+  }
+  .nova-lista { padding: 10px; }
+  .nova-lista input { min-height: 48px; padding: 10px 12px; font-size: 16px; }
+  .btn-adicionar-lista {
+    min-height: 48px; padding: 12px 16px; font-size: 14px; border-radius: 18px;
+  }
+  .coluna-cabecalho { padding: 10px 8px 6px 14px; gap: 6px; }
+  .coluna.ativa .coluna-cabecalho { margin: 8px 8px 0; padding: 2px 6px 2px 12px; }
+  .coluna-titulo { font-size: 15px; padding: 6px 2px; }
+  .coluna-titulo input { font-size: 16px; min-height: 40px; }
+  .contador { width: 22px; height: 22px; line-height: 22px; font-size: 11px; }
+  .btn-menu { min-width: 44px; min-height: 44px; padding: 10px; font-size: 15px; }
+  .coluna-cabecalho .btn-menu { margin-left: 0; }
+  .lista-cartoes { padding: 2px 8px; gap: 6px; }
+  .coluna-vazia { font-size: 13px; padding: 16px 12px; min-height: 56px; border-radius: 12px; }
+  .cartao { padding: 12px; border-radius: 12px; }
+  .cartao-titulo { font-size: 15px; line-height: 1.3; font-weight: 600; }
+  .cartao-meta { font-size: 11px; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .cartao-meta svg { width: 14px; height: 14px; }
+  .etiqueta { font-size: 11px; padding: 4px 7px; margin-bottom: 6px; }
+  .cartao-sinalizado, .cartao-concluido { font-size: 11px; padding: 4px 7px; margin-bottom: 6px; }
+  .prazo, .checklist { padding: 2px 5px; }
+  .cartao-menu { min-width: 44px; min-height: 44px; padding: 10px; margin: -8px -10px -8px 0; font-size: 15px; }
+  .rodape-coluna { padding: 6px 8px 8px; }
+  .btn-adicionar-cartao { min-height: 44px; padding: 0 12px; font-size: 14px; }
+  .compositor { padding: 0; }
+  .compositor textarea { min-height: 56px; padding: 10px 12px; font-size: 16px; border-radius: 10px; }
+  .compositor-acoes { gap: 8px; margin-top: 8px; }
+  .compositor-acoes .btn { min-height: 44px; }
+  .btn-fechar { min-width: 44px; min-height: 44px; padding: 10px; font-size: 18px; }
+  .placeholder { min-height: 44px; border-radius: 12px; }
+
+  /* --- Visão em lista --- */
+  .lista-visao {
+    padding: 10px 12px;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  .lista-grupo { padding: 10px; border-radius: 18px; }
+  .lista-grupo h3 { font-size: 13px; margin-bottom: 6px; min-height: 24px; }
+  .lista-grupo.ativa h3 { padding: 4px 10px; }
+  .lista-linha { font-size: 14px; padding: 10px 12px; min-height: 44px; gap: 8px; border-radius: 12px; }
+  .lista-linha .etiqueta { margin-bottom: 0; }
+  .lista-vazia { font-size: 13px; padding: 10px; }
+
+  /* --- Estados vazios, busca vazia, arquivados --- */
+  .vazio, .busca-vazia, .painel-arquivados {
+    padding: 20px 16px; margin-left: 12px; margin-right: 12px;
+    gap: 10px; border-radius: 18px;
+    max-width: calc(100vw - 24px);
+  }
+  .painel-arquivados { margin-top: 10px; }
+  .vazio h2, .busca-vazia h2, .painel-arquivados h2 { font-size: 19px; line-height: 1.25; }
+  .vazio p, .busca-vazia p, .painel-arquivados p { font-size: 14px; line-height: 1.5; }
+  .vazio-acoes {
+    width: 100%; flex-direction: column; flex-wrap: nowrap;
+    border-radius: 18px; padding: 10px; gap: 8px;
+  }
+  .vazio-acoes .btn { width: 100%; min-height: 48px; font-size: 15px; border-radius: 999px; }
+  .arquivado-linha, .arquivado-cartao-linha {
+    font-size: 14px; padding: 10px 12px; gap: 8px; flex-wrap: wrap;
+    border-radius: 12px;
+  }
+  .arquivado-linha .nome, .arquivado-cartao-linha .nome { flex: 1 1 55%; }
+  .arquivado-linha .info { font-size: 12px; white-space: normal; }
+  .arquivado-linha .btn, .arquivado-cartao-linha .btn {
+    min-height: 44px; padding: 8px 12px; font-size: 13px;
+  }
+  .arquivado-linha .cor-dot { width: 24px; height: 24px; }
+
+  /* --- Alternador de visão e menus --- */
+  .alternador-visao {
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    padding: 4px; border-radius: 16px;
+  }
+  .alternador-visao button { width: 46px; height: 44px; border-radius: 12px; }
+  .alternador-visao button svg { width: 20px; height: 20px; }
+  .menu {
+    min-width: 200px; max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px); overflow-y: auto;
+    border-radius: 16px; padding: 6px;
+  }
+  .menu button { font-size: 14px; padding: 10px 12px; min-height: 44px; border-radius: 10px; }
+  .menu .rotulo { font-size: 11px; padding: 8px 12px 2px; overflow-wrap: anywhere; }
+  .menu .notif-vazia { font-size: 13px; padding: 10px 12px; line-height: 1.45; }
+  .menu button.notif { line-height: 1.4; }
+  .menu button.notif small { font-size: 12px; }
+
+  /* --- Modais quase tela cheia, rolagem interna --- */
+  .modal-fundo {
+    padding:
+      max(10px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+  }
+  .modal {
+    width: 100%; max-height: calc(100dvh - 20px);
+    padding: 16px; border-radius: 18px;
+  }
+  .modal h2 { font-size: 17px; margin-bottom: 12px; line-height: 1.3; }
+  .modal label { font-size: 13px; margin: 14px 0 6px; }
+  .modal p { font-size: 14px; line-height: 1.5; }
+  .modal input[type="text"], .modal textarea, .modal select,
+  .modal input[type="date"], .config-bloco input[type="password"] {
+    font-size: 16px; padding: 10px 12px; min-height: 48px; border-radius: 10px;
+  }
+  .modal textarea { min-height: 84px; }
+  #campo-titulo { font-size: 16px; font-weight: 600; }
+  .modal-acoes { gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .modal-acoes .btn { min-height: 48px; padding: 10px 16px; font-size: 14px; }
+  .modal .link-linha { flex-direction: column; gap: 8px; }
+  .modal .link-linha .btn { width: 100%; min-height: 48px; }
+
+  /* Novo quadro */
+  .modelo-opcoes { grid-template-columns: 1fr; gap: 8px; }
+  .modelo-opcao { padding: 12px; border-radius: 12px; min-height: 44px; }
+  .modelo-opcao strong { font-size: 14px; margin-bottom: 4px; }
+  .modelo-opcao span { font-size: 12px; line-height: 1.45; }
+  .cores-modal { gap: 10px; }
+  .cores-modal .cor-dot { width: 36px; height: 36px; }
+
+  /* Detalhe do cartão */
+  .detalhe-secao { margin-top: 16px; padding-top: 4px; }
+  .detalhe-secao h3 { font-size: 14px; margin: 10px 0 8px; }
+  .detalhe-dica { font-size: 12px !important; }
+  .descricao-cabecalho { flex-wrap: wrap; gap: 6px; }
+  .descricao-cabecalho .descricao-dica { font-size: 12px; flex: 1 1 100%; }
+  .descricao-preview { font-size: 14px; padding: 12px; max-height: 260px; border-radius: 12px; }
+  .descricao-preview h1 { font-size: 18px; }
+  .descricao-preview h2 { font-size: 16px; }
+  .descricao-preview h3 { font-size: 14px; }
+  .subtarefa { font-size: 14px; padding: 6px 4px; min-height: 44px; gap: 8px; }
+  .subtarefa input[type="checkbox"] { width: 20px; height: 20px; }
+  .subtarefa .titulo input { font-size: 16px; min-height: 40px; padding: 6px 8px; }
+  .btn-remover { min-width: 44px; min-height: 44px; padding: 10px; font-size: 17px; }
+  .detalhe-vazio { font-size: 13px; padding: 4px 4px 8px; }
+  .comentario { font-size: 14px; padding: 8px 4px; }
+  .comentario .data { font-size: 12px; }
+  .comentario-novo { gap: 8px; margin-top: 8px; }
+  .comentario-novo input { min-height: 48px; }
+  .comentario-novo .btn { min-height: 48px; flex-shrink: 0; }
+  .anexo { font-size: 14px; padding: 6px 4px; min-height: 44px; gap: 8px; }
+  .anexo a { min-height: 44px; }
+  .anexo-miniatura { width: 36px; height: 36px; }
+  .anexo .tamanho { font-size: 12px; }
+  label.btn[for="campo-anexo"] {
+    display: inline-flex; align-items: center; min-height: 48px;
+    padding: 10px 16px; font-size: 14px;
+  }
+
+  /* Configurações e perfil */
+  .config-linha {
+    flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0;
+  }
+  .config-linha .btn { width: 100%; min-height: 48px; }
+  .config-linha .tema-toggle { align-self: flex-start; }
+  .config-linha .rotulo, .config-bloco .rotulo { font-size: 14px; }
+  .config-linha .descricao, .config-bloco .descricao { font-size: 12px; line-height: 1.45; }
+  .config-bloco { padding: 12px 0; }
+  .config-bloco input[type="password"] { margin-top: 8px; }
+  .config-stats { font-size: 14px; line-height: 1.6; }
+
+  /* --- Toasts --- */
+  .toasts {
+    left: 12px; right: 12px; max-width: none;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  .toast { font-size: 14px; padding: 10px 14px; border-radius: 16px; gap: 10px; line-height: 1.4; }
+  .toast .marca-ok { width: 22px; height: 22px; font-size: 12px; }
+  .toast .fechar { min-width: 44px; min-height: 44px; padding: 10px; margin: -8px -10px -8px 0; }
+
+  /* --- Login: só conferir/encaixar (visual aprovado) --- */
+  .tela-login {
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+  }
+  .login-formulario { padding: 20px; border-radius: 18px; }
+  .login-formulario h2 { font-size: 19px; }
+  .login-links { flex-wrap: wrap; gap: 4px 16px; }
+}
+
+/* Celular estreito (360px): mesmos tamanhos, respiro lateral menor. */
+@media (max-width: 480px) {
+  .navbar {
+    padding-left: calc(10px + env(safe-area-inset-left));
+    padding-right: calc(10px + env(safe-area-inset-right));
+  }
+  .barra-quadro { margin-left: 10px; margin-right: 10px; }
+  .quadro { padding-left: 10px; padding-right: 10px; scroll-padding-left: 10px; }
+  .lista-visao { padding-left: 10px; padding-right: 10px; }
+  .vazio, .busca-vazia, .painel-arquivados {
+    margin-left: 10px; margin-right: 10px; max-width: calc(100vw - 20px);
+  }
+  .modal { padding: 16px 14px; }
+  .login-marca { font-size: 30px; margin-bottom: clamp(28px, 5vh, 44px); }
+}
+
+/* Celular deitado (altura baixa): a altura manda, sem voltar ao
+   tamanho de desktop. */
+@media (max-width: 1024px) and (orientation: landscape) and (max-height: 500px) {
+  body { font-size: 14px; }
+  input, textarea, select { font-size: 16px; }
+  .navbar {
+    padding:
+      calc(6px + env(safe-area-inset-top))
+      calc(12px + env(safe-area-inset-right))
+      0
+      calc(12px + env(safe-area-inset-left));
+    gap: 6px;
+  }
+  .busca { height: 44px; padding: 0 8px 0 14px; }
+  .busca input { font-size: 16px; }
+  .btn-circulo, .btn-menu-lateral { width: 44px; height: 44px; }
+  .barra-quadro { margin: 6px 12px 0; padding: 4px 8px 4px 14px; gap: 2px 6px; }
+  #seletor-quadros { font-size: 16px; min-height: 40px; }
+  .barra-quadro .btn { min-height: 40px; font-size: 14px; padding: 6px 10px; }
+  .quadro {
+    padding: 8px 12px;
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  .coluna { border-radius: 18px; }
+  .coluna-cabecalho { padding: 8px 8px 4px 14px; }
+  .coluna-titulo { font-size: 15px; }
+  .lista-cartoes { padding: 2px 8px; gap: 6px; }
+  .cartao { padding: 10px 12px; }
+  .cartao-titulo { font-size: 15px; line-height: 1.3; }
+  .cartao-meta { font-size: 11px; }
+  .sidebar { overflow-y: auto; padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .marca { padding-bottom: 8px; }
+  .marca .wordmark, html[data-theme="claro"] .marca .wordmark { font-size: 20px; color: var(--color-text-primary); }
+  .nav { margin-top: 8px; gap: 2px; }
+  .nav-item { font-size: 15px; min-height: 44px; padding: 10px 12px; }
+  .sidebar-rodape { gap: 8px; }
+  .perfil { font-size: 14px; min-height: 44px; }
+  .modal-fundo { padding: 8px; }
+  .modal { max-height: calc(100dvh - 16px); padding: 16px; border-radius: 18px; }
+  .modal h2 { font-size: 17px; }
+  .lista-visao { padding: 10px 12px; padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+  .lista-linha { font-size: 14px; min-height: 44px; padding: 10px 12px; }
+  .vazio h2, .busca-vazia h2, .painel-arquivados h2 { font-size: 19px; }
+  .toast { font-size: 14px; padding: 10px 14px; }
+  .login-marca { margin-bottom: 20px; font-size: 28px; }
+  .login-formulario { padding: 16px 20px; }
+}
+
+@media (max-width: 768px) {
+  /* Restos do inventário: pílula da navegação acompanha o raio do
+     item; login aprovado já nasce em tamanho de celular (ações de
+     52px, voltar/links de 44px) e fica como está. */
+  .nav-destaque-interno { border-radius: 12px; }
+  .mini-colunas i { font-size: 11px; padding: 3px 7px; }
+  .barra-progresso { height: 6px; }
 }
