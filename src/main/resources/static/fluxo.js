@@ -1624,7 +1624,7 @@ async function abrirPainelNotificacoes(ev) {
   }
   document.body.appendChild(menu);
   const r = botao.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(r.right - 300, window.innerWidth - 316)) + "px";
+  limitarEsquerdaMenu(menu, r.right - menu.offsetWidth);
   limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
@@ -1731,6 +1731,14 @@ function limitarTopoMenu(menu, r) {
   menu.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - altura - 8)) + "px";
 }
 
+/* Idem na horizontal: o clamp usa a largura real do menu (antes cada
+   menu assumia 200/220px e, no celular, menu mais largo que isso
+   saía pela direita). No desktop o resultado é o mesmo de antes. */
+function limitarEsquerdaMenu(menu, desejado) {
+  const largura = menu.offsetWidth || 0;
+  menu.style.left = Math.max(8, Math.min(desejado, window.innerWidth - largura - 8)) + "px";
+}
+
 function abrirMenuColuna(ev, coluna) {
   ev.stopPropagation();
   fecharMenu();
@@ -1785,7 +1793,7 @@ function abrirMenuColuna(ev, coluna) {
 
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
-  menu.style.left = Math.min(r.left, window.innerWidth - 220) + "px";
+  limitarEsquerdaMenu(menu, r.left);
   limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
@@ -1871,7 +1879,7 @@ function abrirMenuCartao(ev, cartao) {
 
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(r.right - 200, window.innerWidth - 216)) + "px";
+  limitarEsquerdaMenu(menu, r.right - menu.offsetWidth);
   limitarTopoMenu(menu, r);
   menuAberto = menu;
 }
@@ -1900,7 +1908,7 @@ function abrirMenuPerfil(ev) {
 
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
-  menu.style.left = Math.min(r.left, window.innerWidth - 216) + "px";
+  limitarEsquerdaMenu(menu, r.left);
   menu.style.bottom = (window.innerHeight - r.top + 8) + "px";
   menuAberto = menu;
 }
@@ -1961,7 +1969,7 @@ function abrirMenuMais(ev) {
 
   document.body.appendChild(menu);
   const r = ev.currentTarget.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(r.right - 200, window.innerWidth - 216)) + "px";
+  limitarEsquerdaMenu(menu, r.right - menu.offsetWidth);
   limitarTopoMenu(menu, r);
   menuAberto = menu;
 }

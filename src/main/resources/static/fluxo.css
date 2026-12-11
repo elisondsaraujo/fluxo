@@ -1403,3 +1403,383 @@ html[data-theme="escuro"] .cartao.selecionado .cartao-meta { color: rgba(253, 24
   .vazio, .busca-vazia, .painel-arquivados { margin-left: 10px; margin-right: 10px; }
   .seletor-quadro { font-size: 20px; }
 }
+
+/* ================= Passe mobile completo =================
+   Pedido do dono: TODAS as telas com dimensões de celular, e o
+   interior do app (depois de logar) ainda lia grande demais após a
+   primeira correção. Este bloco vem DEPOIS da escala mobile e
+   compacta com rigor de app nativo em 360/390/430px: corpo 14px,
+   cartão 15px, controles de 44px, paddings de 12–16px, nada
+   herdando tamanho de desktop. Desktop intocado: tudo vive em
+   max-width 768px/480px (e paisagem baixa de celular). Login
+   aprovado, fundo original, identidade e movimento leve ficam. */
+@media (max-width: 768px) {
+  body { font-size: 14px; }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+
+  /* --- Botões em geral: alvo de 44px, texto de celular --- */
+  .btn { font-size: 14px; min-height: 44px; padding: 10px 14px; border-radius: 12px; }
+  .btn-mini { min-height: 44px; padding: 8px 12px; font-size: 13px; }
+
+  /* --- Drawer menor e mais denso --- */
+  .sidebar {
+    width: min(272px, 80vw);
+    overflow-y: auto;
+    padding:
+      calc(16px + env(safe-area-inset-top))
+      10px
+      calc(16px + env(safe-area-inset-bottom))
+      calc(10px + env(safe-area-inset-left));
+  }
+  .marca { padding: 2px 8px 10px; font-size: 16px; }
+  .marca .wordmark, html[data-theme="claro"] .marca .wordmark { font-size: 20px; }
+  .sidebar .logo { height: 24px; }
+  .sidebar .logo i:nth-child(1) { height: 13px; }
+  .sidebar .logo i:nth-child(2) { height: 18px; }
+  .sidebar .logo i:nth-child(3) { height: 24px; }
+  .nav { margin-top: 10px; gap: 2px; }
+  .nav-item { font-size: 15px; padding: 10px 12px; min-height: 44px; gap: 10px; }
+  .nav-item .icone { width: 22px; height: 22px; }
+  .nav-item .icone svg { width: 19px; height: 19px; }
+  .sidebar-rodape { gap: 10px; }
+  .tema-toggle button { width: 42px; height: 40px; }
+  .tema-toggle button svg { width: 19px; height: 19px; }
+  .perfil { font-size: 14px; min-height: 44px; padding: 5px 8px; gap: 8px; }
+  .perfil .avatar { width: 32px; height: 32px; font-size: 11px; }
+
+  /* --- Barra superior compacta --- */
+  .navbar {
+    padding:
+      calc(8px + env(safe-area-inset-top))
+      calc(12px + env(safe-area-inset-right))
+      0
+      calc(12px + env(safe-area-inset-left));
+    gap: 6px;
+  }
+  .busca { height: 44px; padding: 0 8px 0 14px; gap: 8px; }
+  .busca .icone-busca svg { width: 19px; height: 19px; }
+  .busca input { font-size: 16px; }
+  .busca .limpar-busca { min-width: 44px; min-height: 44px; margin-right: -6px; font-size: 18px; }
+  .btn-circulo { width: 44px; height: 44px; font-size: 19px; }
+  .btn-circulo svg { width: 20px; height: 20px; }
+  .btn-menu-lateral { width: 44px; height: 44px; font-size: 17px; }
+  .bolinha { width: 12px; height: 12px; top: 2px; right: 2px; }
+  /* Resultados em largura de tela (a busca em si é estreita). */
+  .resultados-busca {
+    position: fixed;
+    left: calc(12px + env(safe-area-inset-left));
+    right: calc(12px + env(safe-area-inset-right));
+    top: calc(60px + env(safe-area-inset-top));
+    max-height: min(320px, 55dvh);
+    border-radius: 16px; padding: 6px;
+  }
+  .resultados-busca button { font-size: 14px; padding: 10px 12px; min-height: 44px; }
+  .resultados-busca .rotulo { font-size: 11px; padding: 8px 12px 2px; }
+
+  /* --- Barra do quadro: duas linhas enxutas ---
+     Linha 1: nome do quadro + Compartilhar + Mais.
+     Linha 2: cores rolando na horizontal + cor personalizada. */
+  .barra-quadro {
+    margin: 8px 12px 0; padding: 6px 8px 6px 14px;
+    gap: 4px 6px; border-radius: 18px;
+  }
+  #area-nome-quadro {
+    order: 1; flex: 1 1 auto; min-width: 0; min-height: 44px; margin-right: 0;
+  }
+  /* O <select> real é #seletor-quadros (a classe .seletor-quadro do
+     CSS base nunca foi aplicada a ele). */
+  #seletor-quadros {
+    appearance: none; -webkit-appearance: none;
+    background: transparent; border: none; outline: none;
+    font-size: 17px; font-weight: 700; color: var(--color-text-primary);
+    width: 100%; min-width: 0; min-height: 44px; padding: 4px 0;
+    text-overflow: ellipsis; cursor: pointer;
+  }
+  #area-nome-quadro input { font-size: 16px; width: 100%; max-width: 100%; min-height: 44px; }
+  #btn-compartilhar { order: 2; }
+  #btn-mais { order: 3; }
+  .barra-quadro .btn {
+    font-size: 14px; padding: 8px 10px; min-height: 44px; min-width: 44px;
+    border-radius: 12px;
+  }
+  .barra-quadro .spacer, .barra-quadro .divisor-vertical { display: none; }
+  .cores {
+    order: 4; flex: 1 1 auto; min-width: 0;
+    gap: 8px; flex-wrap: nowrap; overflow-x: auto;
+    padding: 4px 2px; scrollbar-width: none;
+  }
+  .cores::-webkit-scrollbar { display: none; }
+  .barra-quadro .cor-dot, #btn-cor-personalizada {
+    width: 32px; height: 32px; flex-shrink: 0; font-size: 15px;
+  }
+  #btn-cor-personalizada { order: 5; margin-left: 0; align-self: center; }
+
+  /* --- Quadro, colunas e cartões densos --- */
+  .quadro {
+    padding: 10px 12px;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    gap: 10px; scroll-padding-left: 12px;
+  }
+  .coluna, .nova-lista {
+    width: min(84vw, 320px); min-width: min(84vw, 320px);
+    flex: 0 0 min(84vw, 320px);
+    border-radius: 18px;
+  }
+  .nova-lista { padding: 10px; }
+  .nova-lista input { min-height: 48px; padding: 10px 12px; font-size: 16px; }
+  .btn-adicionar-lista {
+    min-height: 48px; padding: 12px 16px; font-size: 14px; border-radius: 18px;
+  }
+  .coluna-cabecalho { padding: 10px 8px 6px 14px; gap: 6px; }
+  .coluna.ativa .coluna-cabecalho { margin: 8px 8px 0; padding: 2px 6px 2px 12px; }
+  .coluna-titulo { font-size: 15px; padding: 6px 2px; }
+  .coluna-titulo input { font-size: 16px; min-height: 40px; }
+  .contador { width: 22px; height: 22px; line-height: 22px; font-size: 11px; }
+  .btn-menu { min-width: 44px; min-height: 44px; padding: 10px; font-size: 15px; }
+  .coluna-cabecalho .btn-menu { margin-left: 0; }
+  .lista-cartoes { padding: 2px 8px; gap: 6px; }
+  .coluna-vazia { font-size: 13px; padding: 16px 12px; min-height: 56px; border-radius: 12px; }
+  .cartao { padding: 12px; border-radius: 12px; }
+  .cartao-titulo { font-size: 15px; line-height: 1.3; font-weight: 600; }
+  .cartao-meta { font-size: 11px; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .cartao-meta svg { width: 14px; height: 14px; }
+  .etiqueta { font-size: 11px; padding: 4px 7px; margin-bottom: 6px; }
+  .cartao-sinalizado, .cartao-concluido { font-size: 11px; padding: 4px 7px; margin-bottom: 6px; }
+  .prazo, .checklist { padding: 2px 5px; }
+  .cartao-menu { min-width: 44px; min-height: 44px; padding: 10px; margin: -8px -10px -8px 0; font-size: 15px; }
+  .rodape-coluna { padding: 6px 8px 8px; }
+  .btn-adicionar-cartao { min-height: 44px; padding: 0 12px; font-size: 14px; }
+  .compositor { padding: 0; }
+  .compositor textarea { min-height: 56px; padding: 10px 12px; font-size: 16px; border-radius: 10px; }
+  .compositor-acoes { gap: 8px; margin-top: 8px; }
+  .compositor-acoes .btn { min-height: 44px; }
+  .btn-fechar { min-width: 44px; min-height: 44px; padding: 10px; font-size: 18px; }
+  .placeholder { min-height: 44px; border-radius: 12px; }
+
+  /* --- Visão em lista --- */
+  .lista-visao {
+    padding: 10px 12px;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  .lista-grupo { padding: 10px; border-radius: 18px; }
+  .lista-grupo h3 { font-size: 13px; margin-bottom: 6px; min-height: 24px; }
+  .lista-grupo.ativa h3 { padding: 4px 10px; }
+  .lista-linha { font-size: 14px; padding: 10px 12px; min-height: 44px; gap: 8px; border-radius: 12px; }
+  .lista-linha .etiqueta { margin-bottom: 0; }
+  .lista-vazia { font-size: 13px; padding: 10px; }
+
+  /* --- Estados vazios, busca vazia, arquivados --- */
+  .vazio, .busca-vazia, .painel-arquivados {
+    padding: 20px 16px; margin-left: 12px; margin-right: 12px;
+    gap: 10px; border-radius: 18px;
+    max-width: calc(100vw - 24px);
+  }
+  .painel-arquivados { margin-top: 10px; }
+  .vazio h2, .busca-vazia h2, .painel-arquivados h2 { font-size: 19px; line-height: 1.25; }
+  .vazio p, .busca-vazia p, .painel-arquivados p { font-size: 14px; line-height: 1.5; }
+  .vazio-acoes {
+    width: 100%; flex-direction: column; flex-wrap: nowrap;
+    border-radius: 18px; padding: 10px; gap: 8px;
+  }
+  .vazio-acoes .btn { width: 100%; min-height: 48px; font-size: 15px; border-radius: 999px; }
+  .arquivado-linha, .arquivado-cartao-linha {
+    font-size: 14px; padding: 10px 12px; gap: 8px; flex-wrap: wrap;
+    border-radius: 12px;
+  }
+  .arquivado-linha .nome, .arquivado-cartao-linha .nome { flex: 1 1 55%; }
+  .arquivado-linha .info { font-size: 12px; white-space: normal; }
+  .arquivado-linha .btn, .arquivado-cartao-linha .btn {
+    min-height: 44px; padding: 8px 12px; font-size: 13px;
+  }
+  .arquivado-linha .cor-dot { width: 24px; height: 24px; }
+
+  /* --- Alternador de visão e menus --- */
+  .alternador-visao {
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    padding: 4px; border-radius: 16px;
+  }
+  .alternador-visao button { width: 46px; height: 44px; border-radius: 12px; }
+  .alternador-visao button svg { width: 20px; height: 20px; }
+  .menu {
+    min-width: 200px; max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px); overflow-y: auto;
+    border-radius: 16px; padding: 6px;
+  }
+  .menu button { font-size: 14px; padding: 10px 12px; min-height: 44px; border-radius: 10px; }
+  .menu .rotulo { font-size: 11px; padding: 8px 12px 2px; overflow-wrap: anywhere; }
+  .menu .notif-vazia { font-size: 13px; padding: 10px 12px; line-height: 1.45; }
+  .menu button.notif { line-height: 1.4; }
+  .menu button.notif small { font-size: 12px; }
+
+  /* --- Modais quase tela cheia, rolagem interna --- */
+  .modal-fundo {
+    padding:
+      max(10px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+  }
+  .modal {
+    width: 100%; max-height: calc(100dvh - 20px);
+    padding: 16px; border-radius: 18px;
+  }
+  .modal h2 { font-size: 17px; margin-bottom: 12px; line-height: 1.3; }
+  .modal label { font-size: 13px; margin: 14px 0 6px; }
+  .modal p { font-size: 14px; line-height: 1.5; }
+  .modal input[type="text"], .modal textarea, .modal select,
+  .modal input[type="date"], .config-bloco input[type="password"] {
+    font-size: 16px; padding: 10px 12px; min-height: 48px; border-radius: 10px;
+  }
+  .modal textarea { min-height: 84px; }
+  #campo-titulo { font-size: 16px; font-weight: 600; }
+  .modal-acoes { gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .modal-acoes .btn { min-height: 48px; padding: 10px 16px; font-size: 14px; }
+  .modal .link-linha { flex-direction: column; gap: 8px; }
+  .modal .link-linha .btn { width: 100%; min-height: 48px; }
+
+  /* Novo quadro */
+  .modelo-opcoes { grid-template-columns: 1fr; gap: 8px; }
+  .modelo-opcao { padding: 12px; border-radius: 12px; min-height: 44px; }
+  .modelo-opcao strong { font-size: 14px; margin-bottom: 4px; }
+  .modelo-opcao span { font-size: 12px; line-height: 1.45; }
+  .cores-modal { gap: 10px; }
+  .cores-modal .cor-dot { width: 36px; height: 36px; }
+
+  /* Detalhe do cartão */
+  .detalhe-secao { margin-top: 16px; padding-top: 4px; }
+  .detalhe-secao h3 { font-size: 14px; margin: 10px 0 8px; }
+  .detalhe-dica { font-size: 12px !important; }
+  .descricao-cabecalho { flex-wrap: wrap; gap: 6px; }
+  .descricao-cabecalho .descricao-dica { font-size: 12px; flex: 1 1 100%; }
+  .descricao-preview { font-size: 14px; padding: 12px; max-height: 260px; border-radius: 12px; }
+  .descricao-preview h1 { font-size: 18px; }
+  .descricao-preview h2 { font-size: 16px; }
+  .descricao-preview h3 { font-size: 14px; }
+  .subtarefa { font-size: 14px; padding: 6px 4px; min-height: 44px; gap: 8px; }
+  .subtarefa input[type="checkbox"] { width: 20px; height: 20px; }
+  .subtarefa .titulo input { font-size: 16px; min-height: 40px; padding: 6px 8px; }
+  .btn-remover { min-width: 44px; min-height: 44px; padding: 10px; font-size: 17px; }
+  .detalhe-vazio { font-size: 13px; padding: 4px 4px 8px; }
+  .comentario { font-size: 14px; padding: 8px 4px; }
+  .comentario .data { font-size: 12px; }
+  .comentario-novo { gap: 8px; margin-top: 8px; }
+  .comentario-novo input { min-height: 48px; }
+  .comentario-novo .btn { min-height: 48px; flex-shrink: 0; }
+  .anexo { font-size: 14px; padding: 6px 4px; min-height: 44px; gap: 8px; }
+  .anexo a { min-height: 44px; }
+  .anexo-miniatura { width: 36px; height: 36px; }
+  .anexo .tamanho { font-size: 12px; }
+  label.btn[for="campo-anexo"] {
+    display: inline-flex; align-items: center; min-height: 48px;
+    padding: 10px 16px; font-size: 14px;
+  }
+
+  /* Configurações e perfil */
+  .config-linha {
+    flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0;
+  }
+  .config-linha .btn { width: 100%; min-height: 48px; }
+  .config-linha .tema-toggle { align-self: flex-start; }
+  .config-linha .rotulo, .config-bloco .rotulo { font-size: 14px; }
+  .config-linha .descricao, .config-bloco .descricao { font-size: 12px; line-height: 1.45; }
+  .config-bloco { padding: 12px 0; }
+  .config-bloco input[type="password"] { margin-top: 8px; }
+  .config-stats { font-size: 14px; line-height: 1.6; }
+
+  /* --- Toasts --- */
+  .toasts {
+    left: 12px; right: 12px; max-width: none;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  .toast { font-size: 14px; padding: 10px 14px; border-radius: 16px; gap: 10px; line-height: 1.4; }
+  .toast .marca-ok { width: 22px; height: 22px; font-size: 12px; }
+  .toast .fechar { min-width: 44px; min-height: 44px; padding: 10px; margin: -8px -10px -8px 0; }
+
+  /* --- Login: só conferir/encaixar (visual aprovado) --- */
+  .tela-login {
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+  }
+  .login-formulario { padding: 20px; border-radius: 18px; }
+  .login-formulario h2 { font-size: 19px; }
+  .login-links { flex-wrap: wrap; gap: 4px 16px; }
+}
+
+/* Celular estreito (360px): mesmos tamanhos, respiro lateral menor. */
+@media (max-width: 480px) {
+  .navbar {
+    padding-left: calc(10px + env(safe-area-inset-left));
+    padding-right: calc(10px + env(safe-area-inset-right));
+  }
+  .barra-quadro { margin-left: 10px; margin-right: 10px; }
+  .quadro { padding-left: 10px; padding-right: 10px; scroll-padding-left: 10px; }
+  .lista-visao { padding-left: 10px; padding-right: 10px; }
+  .vazio, .busca-vazia, .painel-arquivados {
+    margin-left: 10px; margin-right: 10px; max-width: calc(100vw - 20px);
+  }
+  .modal { padding: 16px 14px; }
+  .login-marca { font-size: 30px; margin-bottom: clamp(28px, 5vh, 44px); }
+}
+
+/* Celular deitado (altura baixa): a altura manda, sem voltar ao
+   tamanho de desktop. */
+@media (max-width: 1024px) and (orientation: landscape) and (max-height: 500px) {
+  body { font-size: 14px; }
+  input, textarea, select { font-size: 16px; }
+  .navbar {
+    padding:
+      calc(6px + env(safe-area-inset-top))
+      calc(12px + env(safe-area-inset-right))
+      0
+      calc(12px + env(safe-area-inset-left));
+    gap: 6px;
+  }
+  .busca { height: 44px; padding: 0 8px 0 14px; }
+  .busca input { font-size: 16px; }
+  .btn-circulo, .btn-menu-lateral { width: 44px; height: 44px; }
+  .barra-quadro { margin: 6px 12px 0; padding: 4px 8px 4px 14px; gap: 2px 6px; }
+  #seletor-quadros { font-size: 16px; min-height: 40px; }
+  .barra-quadro .btn { min-height: 40px; font-size: 14px; padding: 6px 10px; }
+  .quadro {
+    padding: 8px 12px;
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  .coluna { border-radius: 18px; }
+  .coluna-cabecalho { padding: 8px 8px 4px 14px; }
+  .coluna-titulo { font-size: 15px; }
+  .lista-cartoes { padding: 2px 8px; gap: 6px; }
+  .cartao { padding: 10px 12px; }
+  .cartao-titulo { font-size: 15px; line-height: 1.3; }
+  .cartao-meta { font-size: 11px; }
+  .sidebar { overflow-y: auto; padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .marca { padding-bottom: 8px; }
+  .marca .wordmark, html[data-theme="claro"] .marca .wordmark { font-size: 20px; color: var(--color-text-primary); }
+  .nav { margin-top: 8px; gap: 2px; }
+  .nav-item { font-size: 15px; min-height: 44px; padding: 10px 12px; }
+  .sidebar-rodape { gap: 8px; }
+  .perfil { font-size: 14px; min-height: 44px; }
+  .modal-fundo { padding: 8px; }
+  .modal { max-height: calc(100dvh - 16px); padding: 16px; border-radius: 18px; }
+  .modal h2 { font-size: 17px; }
+  .lista-visao { padding: 10px 12px; padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+  .lista-linha { font-size: 14px; min-height: 44px; padding: 10px 12px; }
+  .vazio h2, .busca-vazia h2, .painel-arquivados h2 { font-size: 19px; }
+  .toast { font-size: 14px; padding: 10px 14px; }
+  .login-marca { margin-bottom: 20px; font-size: 28px; }
+  .login-formulario { padding: 16px 20px; }
+}
+
+@media (max-width: 768px) {
+  /* Restos do inventário: pílula da navegação acompanha o raio do
+     item; login aprovado já nasce em tamanho de celular (ações de
+     52px, voltar/links de 44px) e fica como está. */
+  .nav-destaque-interno { border-radius: 12px; }
+  .mini-colunas i { font-size: 11px; padding: 3px 7px; }
+  .barra-progresso { height: 6px; }
+}
