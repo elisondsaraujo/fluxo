@@ -376,6 +376,7 @@
   .lista-cartoes {
     padding: 2px 15px; overflow-y: auto; min-height: 8px;
     display: flex; flex-direction: column; gap: 10px;
+    transition: background-color .18s ease, box-shadow .18s ease;
   }
   .coluna-vazia {
     color: var(--color-text-secondary); font-size: 18px; text-align: center;
@@ -389,6 +390,10 @@
     background: var(--color-surface-card); color: var(--texto-escuro);
     border-radius: 12px; padding: 16px 18px 14px;
     box-shadow: 0 2px 8px rgba(35, 20, 12, 0.18); cursor: grab; word-break: break-word;
+    /* Transição suave para o deslize dos vizinhos e o retorno do
+       toque (19 princípios, Dgs9COZN0wo): sem ela os cartões
+       saltariam ao abrir espaço para o placeholder. */
+    transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease;
   }
   /* Linha do título: só o título — o único ⋮ do cartão fica na
      linha de meta, à direita (a referência tinha dois, mas é
@@ -398,7 +403,7 @@
   .cartao:hover { box-shadow: 0 4px 14px rgba(35, 20, 12, 0.28); }
   html[data-theme="claro"] .cartao:hover { background: #fff; }
   html[data-theme="escuro"] .cartao:hover { background: #fbf3e8; }
-  .cartao.arrastando { opacity: .45; transform: rotate(2deg); }
+  .cartao.arrastando { opacity: .45; transform: rotate(2deg) scale(1.03); box-shadow: 0 10px 24px rgba(35, 20, 12, 0.30); }
   .etiqueta {
     display: inline-block; font-size: 13px; font-weight: 700; line-height: 1;
     padding: 7px 10px; border-radius: 999px; color: #fff; margin-bottom: 8px;
@@ -946,6 +951,70 @@
 .tema-toggle button, .alternador-visao button {
   transition: background-color .2s ease, color .2s ease, box-shadow .2s ease;
 }
+
+/* ------------- Animações dos 19 princípios (reel Dgs9COZN0wo) -------------
+   Autor do reel: @ericsampx — SÓ os princípios, NADA do visual dele.
+   Tudo é leve e contido (regra do projeto): sem bounce, sem pop, sem
+   exagero. Tempos curtos: ações frequentes 180–220 ms; concluir (mais
+   rara e marcada) até 350 ms. O bloco de movimento reduzido abaixo
+   desliga tudo isto; as animações via JS (FLIP) também são guardadas
+   por movimentoReduzido(). */
+
+/* --- Resposta rápida + origem do toque (6 e 2): o cartão reage no
+   instante do toque, crescendo levemente a partir do ponto tocado
+   (transform-origin definido no JS, em pointerdown). --- */
+.cartao.pressionado {
+  transform: scale(1.02);
+  box-shadow: 0 6px 16px rgba(35, 20, 12, 0.28);
+  transition: transform .12s ease-out, box-shadow .12s ease-out;
+}
+
+/* --- Profundidade (17) + destaque do diferente (13): a coluna-alvo
+   da soltura fica visível enquanto o cartão passa sobre ela. --- */
+.lista-cartoes.alvo-soltura {
+  background: rgba(245, 158, 11, 0.10);
+  box-shadow: inset 0 0 0 2px rgba(245, 158, 11, 0.55);
+  border-radius: var(--radius-sm);
+}
+
+/* --- Antecipação (7): o espaço fantasma cresce ao aparecer. --- */
+@keyframes placeholder-cresce {
+  from { opacity: 0; transform: scaleY(0.5); }
+  to { opacity: 1; transform: scaleY(1); }
+}
+.placeholder { animation: placeholder-cresce .18s ease-out; transform-origin: top center; }
+
+/* --- Exagero contido, achatar e esticar, elástico, pico e fim
+   (1, 4, 5, 19): ao soltar, o cartão assenta com um leve exagero
+   (um pouco maior que o normal, achata e volta) e um anel que some
+   — a soltura é o destaque, o estado final é o cartão normal. --- */
+@keyframes assentar-cartao {
+  0% { transform: scale(1.06, 0.96); box-shadow: 0 0 0 2px var(--color-primary), 0 10px 24px rgba(35, 20, 12, 0.30); }
+  55% { transform: scale(0.995, 1.01); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 4px 12px rgba(35, 20, 12, 0.18); }
+  100% { transform: scale(1, 1); box-shadow: 0 2px 8px rgba(35, 20, 12, 0.18); }
+}
+.cartao.recem-movido { animation: assentar-cartao .28s cubic-bezier(.3, 1.25, .5, 1) both; animation-delay: 0s; }
+
+/* --- Tempo certo (14): concluir é uma ação rara e mais marcada —
+   anel verde breve, sem exagero. --- */
+@keyframes concluir-cartao {
+  0% { transform: scale(1.03); box-shadow: 0 0 0 2px rgba(97, 189, 79, 0.9), 0 8px 20px rgba(35, 20, 12, 0.25); }
+  100% { transform: scale(1); box-shadow: 0 2px 8px rgba(35, 20, 12, 0.18); }
+}
+.cartao.concluido-agora { animation: concluir-cartao .35s cubic-bezier(.3, 1.25, .5, 1) both; animation-delay: 0s; }
+
+/* --- Entrada e saída suaves (9): todos os modais entram com fade
+   (fundo) e leve subida (painel); o modal do cartão ainda cresce
+   a partir do cartão (continuidade, 11 — ver JS: FLIP). --- */
+@keyframes fundo-modal-entra { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fundo-modal-sai { from { opacity: 1; } to { opacity: 0; } }
+@keyframes modal-entra {
+  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.modal-fundo.aberto { animation: fundo-modal-entra .18s ease-out; }
+.modal-fundo.aberto:not(#modal-cartao) .modal { animation: modal-entra .2s cubic-bezier(.4, 0, .2, 1); }
+.modal-fundo.fechando { animation: fundo-modal-sai .2s ease-out both; }
 
 /* --- Movimento reduzido: tudo vira aparição imediata --- */
 @media (prefers-reduced-motion: reduce) {

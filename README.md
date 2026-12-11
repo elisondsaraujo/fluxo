@@ -217,6 +217,61 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   (alta, média, baixa), estados vazios, toasts de confirmação/erro
   com fechamento manual, responsiva (sidebar recolhível no celular).
 
+### Animações — 19 princípios (branch `animacoes-19-principios`)
+
+Aplicação dos 19 princípios do reel de @ericsampx
+("19 princípios de animação que deixam teu app com cara de caro",
+8 dez 2026) — só os princípios, nada do visual do reel. Tudo é
+leve e contido, na regra do projeto (sem bounce, sem pop):
+ações frequentes duram 180–220 ms; concluir, mais rara e marcada,
+até 350 ms. Tudo respeita `prefers-reduced-motion` (as animações
+de CSS são desligadas pelo bloco no fim do `fluxo.css` e as de JS
+são guardadas por `movimentoReduzido()`).
+
+- **Resposta rápida (6):** o cartão reage no instante do toque
+  (`pointerdown`), antes de qualquer ida ao servidor.
+- **Origem do toque (2):** o toque define a origem do transform
+  do cartão; o modal cresce a partir do próprio cartão.
+- **Escalonamento (3):** o cartão cresce levemente ao toque e ao
+  assentar depois da soltura.
+- **Achatar e esticar (4):** o assentamento achata e volta
+  (`scale(1.06, 0.96)` → `scale(1, 1)`), sem exagero.
+- **Efeito elástico (5):** o assentamento tem um único overshoot
+  pequeno e rápido (curva com `1.25`), sem quicar.
+- **Exagero (1):** contido — o cartão assenta um pouco maior que
+  o normal; nada de exagero grande.
+- **Antecipação (7):** o espaço fantasma cresce na coluna de
+  destino antes da soltura.
+- **Lei de Fitts (8):** a coluna inteira é o alvo da soltura e
+  fica destacada enquanto o cartão passa sobre ela.
+- **Entrada e saída suaves (9):** modais entram com fade e leve
+  subida; o modal do cartão ainda encolhe de volta ao fechar.
+- **Lei de Hick (10):** nada muda — um menu por vez, poucas
+  opções simultâneas na tela, como já era.
+- **Continuidade (11):** o detalhe do cartão cresce a partir do
+  cartão (FLIP) e volta para ele ao fechar.
+- **Movimento em curva (12):** não aplicado — o arraste usa o
+  HTML5 drag-and-drop nativo e o navegador desenha a imagem
+  arrastada; não há como controlar a trajetória dela. O
+  placeholder e o destaque da coluna cumprem o papel de guiar
+  o movimento.
+- **Destaque do diferente (13):** cartão movido, cartão
+  concluído e coluna-alvo ganham destaque; o resto fica neutro.
+- **Tempo certo (14):** mover/abrir dura 180–220 ms; concluir
+  dura até 350 ms.
+- **Animação que dá para interromper (15):** Esc cancela o
+  arraste (nativo), soltar fora da coluna não move nada, e
+  abrir/fechar o modal cancela a animação em curso.
+- **Ação secundária (16):** os cartões vizinhos deslizam (FLIP)
+  para abrir espaço ao placeholder.
+- **Profundidade (17):** o cartão arrastado fica elevado
+  (sombra) e a coluna-alvo também.
+- **Frequência de uso (18):** ações frequentes são mais curtas
+  e sutis; as raras (concluir) são um pouco mais marcadas.
+- **Regra do pico e do fim (19):** a soltura é o destaque (anel
+  que some); o estado final é o cartão normal, com os contadores
+  atualizados.
+
 ## Como rodar localmente
 
 ### Com Gradle (recomendado)
