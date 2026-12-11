@@ -1130,9 +1130,9 @@ function renderizarQuadro() {
         quadroEl.classList.add("quadro-entrando");
         const cartoes = quadroEl.querySelectorAll(".cartao");
         cartoes.forEach((el, i) => {
-          // O cartão destacado (movido/concluído) tem a própria animação
-          // e não espera o atraso escalonado da entrada.
-          if (el.classList.contains("recem-movido") || el.classList.contains("concluido-agora")) return;
+          // O cartão destacado (movido/concluído/selecionado) tem a
+          // própria animação e não espera o atraso escalonado da entrada.
+          if (el.classList.contains("recem-movido") || el.classList.contains("concluido-agora") || el.classList.contains("selecionado")) return;
           el.style.animationDelay = Math.min(i * 30, 240) + "ms";
         });
         setTimeout(() => {
@@ -1181,6 +1181,9 @@ function renderizarCoresQuadro() {
 function criarColunaEl(coluna, cartoes) {
   const col = document.createElement("section");
   col.className = "coluna";
+  // Estilo de interação (reel Dgn29ftvBEE): a coluna do cartão
+  // selecionado continua ativa se o quadro for re-renderizado.
+  if (cartaoSelecionadoId != null && cartoes.some((k) => k.id === cartaoSelecionadoId)) col.classList.add("ativa");
   col.dataset.colunaId = coluna.id;
 
   const cab = document.createElement("div");
@@ -1246,6 +1249,9 @@ function criarCartaoEl(cartao) {
   el.className = "cartao" + (cartao.concluido ? " concluido" : "");
   el.draggable = !buscaTermo;
   el.dataset.cartaoId = cartao.id;
+  // Estilo de interação (reel Dgn29ftvBEE): o cartão selecionado
+  // continua selecionado se o quadro for re-renderizado.
+  if (cartaoSelecionadoId === cartao.id) el.classList.add("selecionado");
 
   const et = document.createElement("span");
   et.className = "etiqueta " + cartao.prioridade;
@@ -1361,6 +1367,9 @@ function renderizarLista() {
     if (buscaTermo && visiveis.length === 0) continue;
     const grupo = document.createElement("section");
     grupo.className = "lista-grupo";
+    // Estilo de interação (reel Dgn29ftvBEE): o grupo do cartão
+    // selecionado continua ativo se a lista for re-renderizada.
+    if (cartaoSelecionadoId != null && visiveis.some((k) => k.id === cartaoSelecionadoId)) grupo.classList.add("ativa");
     const h = document.createElement("h3");
     h.textContent = coluna.nome + " ";
     const cont = document.createElement("span");
@@ -1378,6 +1387,10 @@ function renderizarLista() {
       const linha = document.createElement("button");
       linha.type = "button";
       linha.className = "lista-linha" + (cartao.concluido ? " concluido" : "");
+      linha.dataset.cartaoId = cartao.id;
+      // Estilo de interação (reel Dgn29ftvBEE): a linha selecionada
+      // continua selecionada se a lista for re-renderizada.
+      if (cartaoSelecionadoId === cartao.id) linha.classList.add("selecionado");
       const et = document.createElement("span");
       et.className = "etiqueta " + cartao.prioridade;
       et.textContent = PRIORIDADE_LABEL[cartao.prioridade] || cartao.prioridade;
@@ -2142,6 +2155,30 @@ function limparAlvoSoltura() {
   listaAlvoSoltura = null;
 }
 
+/* Estilo de interação (reel Dgn29ftvBEE, @rafanagatani): o cartão cujo
+   detalhe está aberto fica selecionado (inversão) e a coluna dele
+   fica ativa. O id fica guardado para a seleção sobreviver a
+   re-renderizações: criarCartaoEl/criarColunaEl/renderizarLista
+   reaplicam as classes ao recriar os elementos. */
+let cartaoSelecionadoId = null;
+function marcarSelecaoCartao(id, origemEl) {
+  limparSelecaoCartao();
+  if (id == null) return;
+  cartaoSelecionadoId = id;
+  const el = (origemEl && origemEl.isConnected) ? origemEl : document.querySelector('[data-cartao-id="' + id + '"]');
+  if (!el) return;
+  el.classList.add("selecionado");
+  const coluna = el.closest(".coluna");
+  if (coluna) coluna.classList.add("ativa");
+  const grupo = el.closest(".lista-grupo");
+  if (grupo) grupo.classList.add("ativa");
+}
+function limparSelecaoCartao() {
+  cartaoSelecionadoId = null;
+  document.querySelectorAll(".cartao.selecionado, .lista-linha.selecionado").forEach((el) => el.classList.remove("selecionado"));
+  document.querySelectorAll(".coluna.ativa, .lista-grupo.ativa").forEach((el) => el.classList.remove("ativa"));
+}
+
 /* ------------------------- Arrastar e soltar ------------------------- */
 
 let placeholder = null;
@@ -2340,10 +2377,16 @@ async function abrirModalCartao(cartaoId, origemEl) {
       }
     }
     $("#campo-titulo").focus();
+    // Estilo de interação (reel Dgn29ftvBEE): marca o cartão e a
+    // coluna dele como selecionados enquanto o detalhe está aberto.
+    marcarSelecaoCartao(cartaoId, origemCapturada);
   } catch (e) { erroApi(e); }
 }
 
 function fecharModalCartao(recarregar = false) {
+  // Estilo de interação (reel Dgn29ftvBEE): a seleção fecha junto
+  // com o modal, nos dois caminhos de fechamento (com e sem FLIP).
+  limparSelecaoCartao();
   const fundo = $("#modal-cartao");
   // Subtarefas, comentários ou anexos mudaram (ou o cartão foi
   // salvo): o quadro atrás do modal precisa recarregar para

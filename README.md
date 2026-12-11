@@ -272,6 +272,38 @@ são guardadas por `movimentoReduzido()`).
   que some); o estado final é o cartão normal, com os contadores
   atualizados.
 
+### Estilo de interação (branch `estilo-interacao`)
+
+Aplicação do estilo visual do reel de @rafanagatani
+("dashboard-white", 6 dez 2026) — só o idioma de
+selecionado/ativo dele, aplicado à interação: cartão selecionado,
+coluna ativa, coluna-alvo da soltura, campos e contagem das
+colunas. Botões, backend, fundo e identidade laranja/vidro do
+Fluxo não mudam; o projeto não vira monocromático e a "gosma" de
+vidro do reel (decorativa, sem função) não entra.
+
+- **Cartão selecionado:** inversão — fundo escuro e texto claro
+  — enquanto o detalhe do cartão está aberto; a coluna dele fica
+  ativa com o cabeçalho em pílula escura e o contador invertido
+  (número escuro sobre fundo claro). Na visão em lista, a linha
+  selecionada inverte do mesmo jeito. O ⋯ da coluna só muda a cor
+  do texto dentro da pílula escura, para continuar legível — não
+  é redesenho de botão.
+- **Coluna-alvo da soltura:** o destaque âmbar virou inversão —
+  véu escuro e anel fino escuro; o comportamento (a coluna inteira
+  é o alvo) não muda, e o placeholder âmbar continua.
+- **Campos:** o título do cartão no modal ganhou borda fina e
+  canto mais arredondado; a busca já era pílula com borda fina e
+  sombra suave, então não muda. Os rótulos pequenos em cinza dos
+  modais já seguiam o padrão do reel.
+- **Contagem das colunas:** número maior e mais pesado (15px,
+  peso 800), no padrão dos números grandes do reel.
+- **Limite honesto:** o vídeo não mostra hover, clique, arrastar
+  nem foco (não há cursor nem interação em andamento), então
+  nenhum desses estados foi copiado dele. O foco do título do
+  cartão usa a inversão como adaptação, não como algo visto no
+  vídeo; o hover do cartão selecionado só mantém a inversão.
+
 ## Como rodar localmente
 
 ### Com Gradle (recomendado)
