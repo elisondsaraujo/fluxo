@@ -777,17 +777,12 @@
     animation: login-entrada 0.32s cubic-bezier(.22, 1, .36, 1) both;
   }
   .login-marca {
-    display: flex; align-items: flex-end; justify-content: center; gap: 12px;
+    display: flex; align-items: center; justify-content: center;
     margin-bottom: clamp(36px, 6vh, 52px);
-    color: #2d1e16; font-size: 32px; font-weight: 650; line-height: 1;
-    letter-spacing: -0.02em;
+    color: #2d1e16; font-size: 36px; font-weight: 650; line-height: 1;
+    letter-spacing: -0.02em; text-align: center;
     text-shadow: 0 1px 18px rgba(255, 241, 224, 0.42);
   }
-  .login-marca .logo { height: 38px; gap: 5px; }
-  .login-marca .logo i { width: 8px; background: #2d1e16; }
-  .login-marca .logo i:nth-child(1) { height: 18px; }
-  .login-marca .logo i:nth-child(2) { height: 27px; }
-  .login-marca .logo i:nth-child(3) { height: 38px; background: var(--color-primary); }
 
   .login-acoes { display: flex; flex-direction: column; gap: 12px; }
   .login-acao-wrap, .login-demo-wrap { position: relative; }
@@ -1723,7 +1718,7 @@ html[data-theme="escuro"] .cartao.selecionado .cartao-meta { color: rgba(253, 24
     margin-left: 10px; margin-right: 10px; max-width: calc(100vw - 20px);
   }
   .modal { padding: 16px 14px; }
-  .login-marca { font-size: 30px; margin-bottom: clamp(28px, 5vh, 44px); }
+  .login-marca { font-size: 34px; margin-bottom: clamp(28px, 5vh, 44px); }
 }
 
 /* Celular deitado (altura baixa): a altura manda, sem voltar ao
@@ -1771,7 +1766,7 @@ html[data-theme="escuro"] .cartao.selecionado .cartao-meta { color: rgba(253, 24
   .lista-linha { font-size: 14px; min-height: 44px; padding: 10px 12px; }
   .vazio h2, .busca-vazia h2, .painel-arquivados h2 { font-size: 19px; }
   .toast { font-size: 14px; padding: 10px 14px; }
-  .login-marca { margin-bottom: 20px; font-size: 28px; }
+  .login-marca { margin-bottom: 20px; font-size: 32px; }
   .login-formulario { padding: 16px 20px; }
 }
 
