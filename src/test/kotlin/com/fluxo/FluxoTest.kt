@@ -191,6 +191,42 @@ class FluxoTest {
         }
     }
 
+    // ------------------------- Reconexão -------------------------
+
+    @Test
+    fun `conexao fechada reabre sozinha na proxima operacao`() {
+        // O Neon gratuito pausa o compute após ~5 min sem uso e a conexão
+        // aberta na inicialização morre; o Banco deve reabrir sozinho em
+        // vez de deixar o /health em 503 até o app reiniciar. Fecha-se a
+        // conexão por baixo do Banco para simular a morte do socket.
+        // Arquivo em disco (não `:memory:`): uma conexão nova para um
+        // `:memory:` veria um banco vazio, sem tabelas nem dados.
+        val arquivo = File.createTempFile("fluxo-reconexao-", ".db")
+        try {
+            val bancoArquivo = Banco(arquivo.absolutePath)
+            try {
+                val repoArquivo = Repositorio(bancoArquivo)
+                assertTrue(bancoArquivo.ping())
+                repoArquivo.criarQuadro("Antes", "branco", "#0079bf")
+                assertEquals(1, repoArquivo.listarQuadros().size)
+
+                bancoArquivo.conexao.close()
+
+                // O ping do /health e a próxima operação reabrem sozinhas.
+                assertTrue(bancoArquivo.ping())
+                val lista = repoArquivo.listarQuadros()
+                assertEquals(1, lista.size)
+                assertEquals("Antes", lista[0].nome)
+                repoArquivo.criarQuadro("Depois", "branco", "#0079bf")
+                assertEquals(2, repoArquivo.listarQuadros().size)
+            } finally {
+                bancoArquivo.fechar()
+            }
+        } finally {
+            arquivo.delete()
+        }
+    }
+
     // ------------------------- Quadros -------------------------
 
     @Test
