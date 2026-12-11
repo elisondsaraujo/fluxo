@@ -343,7 +343,6 @@ html[data-theme="claro"] .perfil .avatar { background: #e8ddd2; }
   background: var(--painel);
   color: var(--color-text-primary);
 }
-.cores { display: flex; align-items: center; flex-shrink: 0; }
 .cor-dot {
   width: 28px;
   height: 28px;
@@ -1398,26 +1397,6 @@ html[data-theme="claro"] .marca .wordmark { font-size: 20px; }
 .barra-quadro .btn { font-size: 14px; padding: 8px 10px; min-height: 44px; min-width: 44px; border-radius: 12px; }
 .barra-quadro .divisor-vertical { display: none; }
 .barra-quadro .spacer { display: none; }
-.cores {
-  order: 4;
-  flex: 1 1 auto;
-  min-width: 0;
-  gap: 8px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding: 4px 2px;
-  scrollbar-width: none;
-}
-.cores::-webkit-scrollbar { display: none; }
-#btn-cor-personalizada { width: 32px; }
-.barra-quadro .cor-dot { width: 32px; }
-#btn-cor-personalizada { height: 32px; }
-.barra-quadro .cor-dot { height: 32px; }
-#btn-cor-personalizada { flex-shrink: 0; }
-.barra-quadro .cor-dot { flex-shrink: 0; }
-#btn-cor-personalizada { font-size: 15px; }
-.barra-quadro .cor-dot { font-size: 15px; }
-#btn-cor-personalizada { order: 5; margin-left: 0; align-self: center; }
 .quadro { padding: 10px 12px; padding-bottom: calc(76px + env(safe-area-inset-bottom)); gap: 10px; }
 .coluna { width: min(84vw, 320px); }
 .nova-lista { width: min(84vw, 320px); }
@@ -1680,7 +1659,6 @@ label.btn[for="campo-anexo"] {
   .toast .fechar { margin: 0; }
   .vazio { margin-left: 0; margin-right: 0; }
   #seletor-quadros { padding: 0; }
-  .cores { padding: 0; }
   #campo-titulo { font-size: 14px; }
   #seletor-quadros { font-size: 14px; }
   .compositor textarea { font-size: 14px; }
@@ -1740,13 +1718,8 @@ label.btn[for="campo-anexo"] {
   #area-nome-quadro { min-width: 120px; margin-right: 29px; }
   .seletor-quadro { font-size: 28px; max-width: 300px; }
   #area-nome-quadro input { font-size: 26px; width: 280px; max-width: 60vw; }
-  .cores { gap: 14px; }
-  #btn-cor-personalizada { margin-left: -10px; width: 28px; }
   .arquivado-linha .cor-dot { width: 28px; }
-  .barra-quadro .cor-dot { width: 28px; }
-  #btn-cor-personalizada { height: 28px; }
   .arquivado-linha .cor-dot { height: 28px; }
-  .barra-quadro .cor-dot { height: 28px; }
   .btn { border-radius: 14px; }
   .vazio-acoes .btn { border-radius: 14px; }
   .arquivado-cartao-linha .btn { padding: 10px 16px; }
@@ -1881,7 +1854,6 @@ label.btn[for="campo-anexo"] {
   #area-nome-quadro { flex: unset; min-height: unset; order: unset; }
   #area-nome-quadro input { min-height: unset; }
   #btn-compartilhar { order: unset; }
-  #btn-cor-personalizada { align-self: unset; order: unset; }
   #btn-mais { order: unset; }
   #campo-titulo { font-weight: unset; }
   #seletor-quadros {
@@ -1931,8 +1903,6 @@ label.btn[for="campo-anexo"] {
   .config-linha { flex-direction: unset; }
   .config-linha .btn { min-height: unset; width: unset; }
   .config-linha .descricao { line-height: unset; }
-  .cores { flex: unset; flex-wrap: unset; min-width: unset; order: unset; overflow-x: unset; scrollbar-width: unset; }
-  .cores::-webkit-scrollbar { display: unset; }
   .descricao-cabecalho { flex-wrap: unset; }
   .lista-grupo h3 { min-height: unset; }
   .lista-linha { min-height: unset; }
