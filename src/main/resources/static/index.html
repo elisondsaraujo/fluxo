@@ -19,34 +19,55 @@
 </head>
 <body>
 <!-- Tela de login: aparece quando não há sessão; o app (.app) fica
-     escondido até entrar. Mesmo desenho do app (vidro escuro + laranja). -->
+     escondido até entrar. A primeira tela fica sobre o fundo original,
+     sem cartão e sem formulário: bloco centralizado no meio da tela,
+     marca e Google em pílula, senha como texto puro e o formulário
+     só depois de escolher entrar com senha. -->
 <div class="tela-login" id="tela-login" hidden>
-  <div class="login-cartao">
-    <div class="login-marca"><span class="logo"><i></i><i></i><i></i></span> Fluxo</div>
-    <p class="login-sub">Seus quadros, tarefas e prazos em um só lugar.</p>
+  <main class="login-conteudo" aria-label="Entrar no Fluxo">
+    <div class="login-marca"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><span>Fluxo</span></div>
 
-    <div id="painel-login">
-      <button type="button" class="btn-google" id="btn-login-google">
-        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303C33.654 32.657 29.223 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/><path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571.001-.001.002-.001.003-.002l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/></svg>
-        Entrar com Google
-      </button>
-      <p class="login-aviso" id="aviso-google" hidden>O login com Google ainda não está configurado no servidor.</p>
-      <div class="login-divisor">ou com e-mail</div>
-      <label for="login-email">E-mail</label>
-      <input type="email" id="login-email" autocomplete="email" placeholder="voce@exemplo.com">
-      <label for="login-senha">Senha</label>
-      <input type="password" id="login-senha" autocomplete="current-password" placeholder="Sua senha">
-      <button class="btn btn-primario" id="btn-login-email" type="button" style="width:100%; margin-top:16px;">Entrar</button>
-      <div class="login-divisor">ou explore sem conta</div>
-      <button class="btn btn-demo" id="btn-ver-demonstracao" type="button">Ver demonstração — entrar sem login</button>
-      <p class="login-aviso" style="text-align:center;">Sem conta, sem código. Os dados da demonstração ficam só no seu navegador.</p>
-      <div class="login-links">
-        <button type="button" id="btn-ir-criar-conta">Criar conta</button>
-        <button type="button" id="btn-ir-esqueci-senha">Esqueci a senha</button>
+    <section class="login-painel" id="painel-login" aria-label="Opções de entrada">
+      <div class="login-acoes" id="login-acoes">
+        <div class="login-acao-wrap">
+          <button type="button" class="login-acao login-acao-google" id="btn-login-google">
+            <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303C33.654 32.657 29.223 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/><path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571.001-.001.002-.001.003-.002l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/></svg>
+            <span>Continuar com Google</span>
+          </button>
+          <span class="login-ultimo-acesso" id="ultimo-acesso-google" aria-hidden="true" hidden>Último acesso</span>
+        </div>
+        <p class="login-aviso login-aviso-acao" id="aviso-google" hidden>O login com Google está indisponível agora</p>
+
+        <div class="login-senha-wrap">
+          <button type="button" class="login-entrar-senha" id="btn-mostrar-email" aria-expanded="false" aria-controls="login-formulario-email">Entrar com senha</button>
+          <span class="login-ultimo-acesso" id="ultimo-acesso-email" aria-hidden="true" hidden>Último acesso</span>
+        </div>
+
+        <div class="login-demo-wrap">
+          <button type="button" class="login-acao login-acao-demo" id="btn-ver-demonstracao">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg>
+            <span>Ver demonstração</span>
+          </button>
+          <p class="login-demo-nota">Sem conta. Os dados ficam neste navegador</p>
+        </div>
       </div>
-    </div>
 
-    <div id="painel-criar-conta" hidden>
+      <div class="login-formulario" id="login-formulario-email" hidden>
+        <button type="button" class="login-voltar login-voltar-topo" id="btn-voltar-acoes-login">← Voltar</button>
+        <label for="login-email">E-mail</label>
+        <input type="email" id="login-email" autocomplete="email" placeholder="voce@exemplo.com">
+        <label for="login-senha">Senha</label>
+        <input type="password" id="login-senha" autocomplete="current-password" placeholder="Sua senha">
+        <p class="login-aviso" id="aviso-email" hidden>O login por e-mail está indisponível agora. Use o Google ou a demonstração</p>
+        <button class="btn btn-primario login-enviar" id="btn-login-email" type="button">Entrar</button>
+        <div class="login-links">
+          <button type="button" id="btn-ir-criar-conta">Criar conta</button>
+          <button type="button" id="btn-ir-esqueci-senha">Esqueci a senha</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="login-painel login-formulario" id="painel-criar-conta" aria-label="Criar conta" hidden>
       <h2>Criar conta</h2>
       <label for="cadastro-nome">Nome (opcional)</label>
       <input type="text" id="cadastro-nome" autocomplete="name" maxlength="100" placeholder="Como quer ser chamado">
@@ -54,46 +75,45 @@
       <input type="email" id="cadastro-email" autocomplete="email" placeholder="voce@exemplo.com">
       <label for="cadastro-senha">Senha</label>
       <input type="password" id="cadastro-senha" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
-      <button class="btn btn-primario" id="btn-criar-conta" type="button" style="width:100%; margin-top:16px;">Criar conta</button>
-      <button type="button" class="login-voltar" id="btn-voltar-login-1">← Voltar ao login</button>
-    </div>
+      <button class="btn btn-primario login-enviar" id="btn-criar-conta" type="button">Criar conta</button>
+      <button type="button" class="login-voltar" id="btn-voltar-login-1">← Voltar</button>
+    </section>
 
-    <div id="painel-verificar" hidden>
+    <section class="login-painel login-formulario" id="painel-verificar" aria-label="Verificar e-mail" hidden>
       <h2>Verifique seu e-mail</h2>
-      <p class="login-aviso" id="texto-verificar">Enviamos um código de 6 dígitos para o seu e-mail.</p>
+      <p class="login-aviso" id="texto-verificar">Enviamos um código de 6 dígitos para o seu e-mail</p>
       <label for="codigo-verificacao">Código</label>
       <input type="text" id="codigo-verificacao" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
-      <button class="btn btn-primario" id="btn-verificar-codigo" type="button" style="width:100%; margin-top:16px;">Verificar e entrar</button>
+      <button class="btn btn-primario login-enviar" id="btn-verificar-codigo" type="button">Verificar e entrar</button>
       <div class="login-links">
         <button type="button" id="btn-reenviar-codigo">Reenviar código</button>
-        <button type="button" id="btn-voltar-login-2">Voltar ao login</button>
+        <button type="button" id="btn-voltar-login-2">Voltar</button>
       </div>
-    </div>
+    </section>
 
-    <div id="painel-esqueci" hidden>
+    <section class="login-painel login-formulario" id="painel-esqueci" aria-label="Esqueci a senha" hidden>
       <h2>Esqueci a senha</h2>
-      <p class="login-aviso">Informe o e-mail da conta para receber um código de redefinição.</p>
+      <p class="login-aviso">Informe o e-mail da conta para receber um código de redefinição</p>
       <label for="esqueci-email">E-mail</label>
       <input type="email" id="esqueci-email" autocomplete="email" placeholder="voce@exemplo.com">
-      <button class="btn btn-primario" id="btn-esqueci-enviar" type="button" style="width:100%; margin-top:16px;">Enviar código</button>
-      <button type="button" class="login-voltar" id="btn-voltar-login-3">← Voltar ao login</button>
-    </div>
+      <button class="btn btn-primario login-enviar" id="btn-esqueci-enviar" type="button">Enviar código</button>
+      <button type="button" class="login-voltar" id="btn-voltar-login-3">← Voltar</button>
+    </section>
 
-    <div id="painel-redefinir" hidden>
+    <section class="login-painel login-formulario" id="painel-redefinir" aria-label="Redefinir senha" hidden>
       <h2>Redefinir senha</h2>
-      <p class="login-aviso" id="texto-redefinir">Enviamos um código de 6 dígitos para o seu e-mail.</p>
+      <p class="login-aviso" id="texto-redefinir">Enviamos um código de 6 dígitos para o seu e-mail</p>
       <label for="redefinir-codigo">Código</label>
       <input type="text" id="redefinir-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
       <label for="redefinir-senha">Nova senha</label>
       <input type="password" id="redefinir-senha" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
-      <button class="btn btn-primario" id="btn-redefinir-senha" type="button" style="width:100%; margin-top:16px;">Redefinir senha</button>
-      <button type="button" class="login-voltar" id="btn-voltar-login-4">← Voltar ao login</button>
-    </div>
+      <button class="btn btn-primario login-enviar" id="btn-redefinir-senha" type="button">Redefinir senha</button>
+      <button type="button" class="login-voltar" id="btn-voltar-login-4">← Voltar</button>
+    </section>
 
     <div class="login-erro" id="login-erro" role="alert"></div>
-    <p class="login-aviso" id="aviso-email" hidden>O login por e-mail ainda não está configurado (falta a chave do Resend no servidor) — o envio do código não funciona. O login com Google continua funcionando quando configurado.</p>
-    <p class="login-rodape"><a href="/privacidade">Privacidade</a> · <a href="/termos">Termos</a></p>
-  </div>
+    <p class="login-rodape"><a href="/privacidade">Privacidade</a><span aria-hidden="true">·</span><a href="/termos">Termos</a></p>
+  </main>
 </div>
 <div class="fundo-sidebar" id="fundo-sidebar"></div>
 <div class="app" hidden>
