@@ -448,6 +448,7 @@ class Repositorio(private val banco: Banco) {
         conn.prepareStatement(
             """
             SELECT col.id AS coluna_id, c.id, c.titulo, c.descricao, c.prioridade, c.data_limite, c.posicao, c.created_at,
+                   c.sinalizado, c.concluido, c.arquivado,
                    (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = c.id) AS sub_total,
                    (SELECT COUNT(*) FROM subtarefas s WHERE s.cartao_id = c.id AND s.concluida = 1) AS sub_feitas
               FROM cartoes c JOIN colunas col ON col.id = c.coluna_id
