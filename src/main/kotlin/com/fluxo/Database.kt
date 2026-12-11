@@ -26,10 +26,12 @@ sealed interface ConfigBanco {
 /**
  * Acesso ao banco do Fluxo.
  *
- * Uma única conexão, com um lock global para serializar escritas
+ * Uma única conexão por vez, com um lock global para serializar escritas
  * (o SQLite aceita um escritor por vez; no Postgres o lock também
  * simplifica as renumerações de posição — o padrão do Vendi provou
- * que o custo é desprezível para uso individual).
+ * que o custo é desprezível para uso individual). Quando a conexão
+ * morre (o Neon gratuito pausa o compute, a rede cai), ela é reaberta
+ * sob demanda — ver [conexaoAtiva].
  *
  * Migrações: SQLite usa `PRAGMA user_version` (v7); Postgres usa a
  * tabela `meta` (chave `versao`). O DDL é o mesmo modelo nos dois
@@ -63,7 +65,43 @@ class Banco(val config: ConfigBanco) {
     /** Caminho do arquivo SQLite; null no modo Postgres. */
     val caminho: String? = (config as? ConfigBanco.Sqlite)?.caminho
 
-    val conexao: Connection = abrirConexao().also { conn ->
+    /**
+     * Conexão atual com o banco. O Neon gratuito pausa o compute após
+     * ~5 min sem uso e o socket morre; uma conexão aberta só na
+     * inicialização e nunca revalidada deixava o /health em 503 até o
+     * app reiniciar. Por isso a conexão vive num campo privado e é
+     * exposta por um acessor que reabre sozinha quando a atual está
+     * fechada ou inválida — todo uso passa por ele (repositórios,
+     * rate limit, /health). Continua sendo uma única conexão por vez.
+     */
+    private var conexaoInterna: Connection = novaConexao()
+
+    /** Conexão viva: reabre sozinha quando a atual morreu. */
+    val conexao: Connection
+        get() = conexaoAtiva()
+
+    /**
+     * Devolve uma conexão viva, reabrindo quando a atual está fechada
+     * ou não responde ao `isValid`. Roda sob [trava] (o acessor
+     * sincroniza; quem já a detém — repositórios, `ping`, migrações —
+     * reentra sem travar). Se a reabertura falhar (banco realmente
+     * fora), a exceção sobe para o chamador: o /health continua
+     * devolvendo 503 nesse caso e volta a 200 sozinho quando o banco
+     * volta, sem precisar reiniciar o app.
+     */
+    private fun conexaoAtiva(): Connection {
+        synchronized(trava) {
+            val atual = conexaoInterna
+            val viva = runCatching { !atual.isClosed && atual.isValid(2) }.getOrDefault(false)
+            if (viva) return atual
+            runCatching { atual.close() }
+            conexaoInterna = novaConexao()
+            return conexaoInterna
+        }
+    }
+
+    /** Abre uma conexão nova e aplica a configuração inicial. */
+    private fun novaConexao(): Connection = abrirConexao().also { conn ->
         // O Postgres já impõe chaves estrangeiras por padrão.
         if (modo == ModoBanco.SQLITE) {
             conn.createStatement().use { it.execute("PRAGMA foreign_keys = ON") }
@@ -776,7 +814,11 @@ class Banco(val config: ConfigBanco) {
     }
 
     fun fechar() {
-        runCatching { conexao.close() }
+        // Fecha o campo direto, sem passar pelo acessor: fechar uma
+        // conexão morta não deve reabri-la só para fechá-la.
+        synchronized(trava) {
+            runCatching { conexaoInterna.close() }
+        }
     }
 
     /** Descrição segura para log — nunca inclui a URL (tem senha). */
