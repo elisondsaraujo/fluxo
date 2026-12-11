@@ -1166,7 +1166,6 @@ function renderizarQuadro() {
   // vidro escuro é feito só com CSS (ver .coluna, .barra-quadro).
   document.documentElement.style.setProperty("--cor-quadro", quadro.cor);
 
-  renderizarCoresQuadro();
   atualizarAlternador();
 
   const total = cartoesVisiveis();
@@ -1223,31 +1222,6 @@ function atualizarFadeQuadro() {
   const podeRolar = quadroEl.scrollWidth > quadroEl.clientWidth + 4;
   const noFim = quadroEl.scrollLeft + quadroEl.clientWidth >= quadroEl.scrollWidth - 4;
   quadroEl.classList.toggle("tem-rolagem-direita", podeRolar && !noFim);
-}
-
-function coresDisponiveis() {
-  let personalizadas = [];
-  try {
-    personalizadas = JSON.parse(localStorage.getItem("fluxo-cores-personalizadas") || "[]");
-    if (!Array.isArray(personalizadas)) personalizadas = [];
-  } catch (e) { personalizadas = []; }
-  const todas = [...CORES_QUADRO, ...personalizadas];
-  if (quadro && !todas.includes(quadro.cor.toLowerCase())) todas.push(quadro.cor.toLowerCase());
-  return todas;
-}
-
-function renderizarCoresQuadro() {
-  const coresEl = $("#cores-quadro");
-  coresEl.innerHTML = "";
-  for (const cor of coresDisponiveis()) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "cor-dot" + (quadro.cor.toLowerCase() === cor ? " ativa" : "");
-    b.style.backgroundColor = cor;
-    b.title = "Mudar a cor de fundo";
-    b.addEventListener("click", () => mudarCorQuadro(cor));
-    coresEl.appendChild(b);
-  }
 }
 
 function criarColunaEl(coluna, cartoes) {
@@ -2125,14 +2099,6 @@ function renomearQuadroInline() {
   input.addEventListener("blur", salvar);
 }
 
-async function mudarCorQuadro(cor) {
-  if (!quadro || quadro.cor.toLowerCase() === cor.toLowerCase()) return;
-  try {
-    await api("/api/quadros/" + quadro.id, "PUT", { cor });
-    await abrirQuadro(quadro.id);
-  } catch (e) { erroApi(e); }
-}
-
 /* ------------- Animações dos 19 princípios (reel Dgs9COZN0wo) -------------
    Autor do reel: @ericsampx — SÓ os princípios, NADA do visual dele.
    Tudo leve e contido: sem bounce, sem pop. As animações via JS
@@ -2982,18 +2948,6 @@ $("#btn-fechar-compartilhar").addEventListener("click", fecharModalCompartilhar)
 $("#btn-mais").addEventListener("click", abrirMenuMais);
 quadroEl.addEventListener("scroll", atualizarFadeQuadro);
 window.addEventListener("resize", atualizarFadeQuadro);
-$("#btn-cor-personalizada").addEventListener("click", () => $("#input-cor").click());
-$("#input-cor").addEventListener("change", async (ev) => {
-  const cor = ev.target.value.toLowerCase();
-  try {
-    const lista = JSON.parse(localStorage.getItem("fluxo-cores-personalizadas") || "[]");
-    if (Array.isArray(lista) && !lista.includes(cor)) {
-      lista.push(cor);
-      localStorage.setItem("fluxo-cores-personalizadas", JSON.stringify(lista.slice(-6)));
-    }
-  } catch (e) { /* sem storage */ }
-  await mudarCorQuadro(cor);
-});
 $("#btn-fechar-cartao").addEventListener("click", fecharModalCartao);
 $("#btn-alternar-descricao").addEventListener("click", alternarPreviaDescricao);
 $("#btn-fechar-cartoes-arquivados").addEventListener("click", fecharModalCartoesArquivados);
