@@ -1129,7 +1129,12 @@ function renderizarQuadro() {
       if (!movimentoReduzido()) {
         quadroEl.classList.add("quadro-entrando");
         const cartoes = quadroEl.querySelectorAll(".cartao");
-        cartoes.forEach((el, i) => { el.style.animationDelay = Math.min(i * 30, 240) + "ms"; });
+        cartoes.forEach((el, i) => {
+          // O cartão destacado (movido/concluído) tem a própria animação
+          // e não espera o atraso escalonado da entrada.
+          if (el.classList.contains("recem-movido") || el.classList.contains("concluido-agora")) return;
+          el.style.animationDelay = Math.min(i * 30, 240) + "ms";
+        });
         setTimeout(() => {
           quadroEl.classList.remove("quadro-entrando");
           cartoes.forEach((el) => { el.style.animationDelay = ""; });
@@ -1209,6 +1214,9 @@ function criarColunaEl(coluna, cartoes) {
   lista.dataset.colunaId = coluna.id;
   lista.addEventListener("dragover", onArrastarSobre);
   lista.addEventListener("drop", onSoltar);
+  lista.addEventListener("dragleave", (ev) => {
+    if (listaAlvoSoltura === lista && !lista.contains(ev.relatedTarget)) limparAlvoSoltura();
+  });
   if (cartoes.length === 0) {
     const vazio = document.createElement("div");
     vazio.className = "coluna-vazia";
@@ -1296,13 +1304,42 @@ function criarCartaoEl(cartao) {
   meta.appendChild(menuCartao);
   el.appendChild(meta);
 
-  el.addEventListener("click", () => abrirModalCartao(cartao.id));
+  // Destaque breve do cartão que acabou de ser movido ou concluído (13, 19).
+  if (ultimoCartaoMovido && ultimoCartaoMovido.id === cartao.id) {
+    const m = ultimoCartaoMovido; ultimoCartaoMovido = null;
+    aplicarDestaqueTemporario(el, m, "recem-movido");
+  }
+  if (ultimoCartaoConcluido && ultimoCartaoConcluido.id === cartao.id) {
+    const m = ultimoCartaoConcluido; ultimoCartaoConcluido = null;
+    aplicarDestaqueTemporario(el, m, "concluido-agora");
+  }
+
+  el.addEventListener("click", () => abrirModalCartao(cartao.id, el));
+  // Resposta rápida (6) + origem do toque (2): o cartão reage no
+  // instante do toque, a partir do ponto tocado — antes de qualquer
+  // ida ao servidor. A pressão sai ao soltar, ao cancelar ou ao
+  // começar o arraste (aí manda a classe .arrastando).
+  el.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      el.style.transformOrigin = ((ev.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((ev.clientY - r.top) / r.height * 100).toFixed(1) + "%";
+    }
+    el.classList.add("pressionado");
+  });
+  el.addEventListener("pointerup", () => el.classList.remove("pressionado"));
+  el.addEventListener("pointercancel", () => el.classList.remove("pressionado"));
   el.addEventListener("dragstart", (ev) => {
+    el.classList.remove("pressionado");
     ev.dataTransfer.setData("text/plain", String(cartao.id));
     ev.dataTransfer.effectAllowed = "move";
     setTimeout(() => el.classList.add("arrastando"), 0);
   });
-  el.addEventListener("dragend", () => el.classList.remove("arrastando"));
+  el.addEventListener("dragend", () => {
+    el.classList.remove("arrastando");
+    el.classList.remove("pressionado");
+    limparAlvoSoltura();
+  });
   return el;
 }
 
@@ -1373,7 +1410,7 @@ function renderizarLista() {
         c.textContent = "✓ " + cartao.subtarefasConcluidas + "/" + cartao.subtarefasTotal;
         linha.appendChild(c);
       }
-      linha.addEventListener("click", () => abrirModalCartao(cartao.id));
+      linha.addEventListener("click", () => abrirModalCartao(cartao.id, linha));
       grupo.appendChild(linha);
     }
     listaEl.appendChild(grupo);
@@ -1678,6 +1715,9 @@ async function alterarEstadoCartao(cartao, patch, msg) {
   try {
     await api("/api/cartoes/" + cartao.id + "/estado", "PUT", patch);
     toast(msg);
+    // Tempo certo (14): concluir é a ação rara e mais marcada — o
+    // cartão ganha um destaque breve ao reaparecer (ver criarCartaoEl).
+    if (patch.concluido === true) ultimoCartaoConcluido = { id: cartao.id, ate: Date.now() + 5000 };
     if (quadro) await abrirQuadro(quadro.id);
     atualizarSino();
   } catch (e) { erroApi(e); }
@@ -2000,6 +2040,108 @@ async function mudarCorQuadro(cor) {
   } catch (e) { erroApi(e); }
 }
 
+/* ------------- Animações dos 19 princípios (reel Dgs9COZN0wo) -------------
+   Autor do reel: @ericsampx — SÓ os princípios, NADA do visual dele.
+   Tudo leve e contido: sem bounce, sem pop. As animações via JS
+   (FLIP do modal e deslize dos vizinhos) são guardadas por
+   movimentoReduzido(); as de CSS são desligadas pelo bloco de
+   movimento reduzido do fluxo.css. */
+
+/* FLIP (continuidade, 11): anima o modal do cartão a partir do cartão
+   no quadro — e de volta para ele ao fechar. Funções puras e testáveis:
+   dados os retângulos de origem e destino, devolvem o deslocamento e
+   a escala do primeiro quadro da animação (medidos a partir do centro,
+   porque a origem do transform é o centro do elemento). */
+function calcularFlip(origem, destino) {
+  if (!origem || !destino || !origem.width || !origem.height || !destino.width || !destino.height) return null;
+  const cxOrigem = origem.left + origem.width / 2;
+  const cyOrigem = origem.top + origem.height / 2;
+  const cxDestino = destino.left + destino.width / 2;
+  const cyDestino = destino.top + destino.height / 2;
+  return {
+    dx: cxOrigem - cxDestino,
+    dy: cyOrigem - cyDestino,
+    sx: origem.width / destino.width,
+    sy: origem.height / destino.height,
+  };
+}
+function transformacaoFlip(flip) {
+  if (!flip) return "";
+  return "translate(" + flip.dx + "px, " + flip.dy + "px) scale(" + flip.sx + ", " + flip.sy + ")";
+}
+
+/* Estado da animação do modal do cartão (pode ser interrompida, 15):
+   abrir ou fechar de novo cancela a animação em curso. O pedido de
+   recarregar o quadro fica guardado e nunca se perde: fechar duas
+   vezes seguidas (ou abrir outro cartão no meio do fechamento)
+   recarrega uma só vez. */
+let animacaoModalCartao = null; // Animation (WAAPI) em curso, ou null
+let timerFecharModalCartao = 0; // fallback que fecha o modal se a animação falhar
+let tokenFechamentoModal = 0; // invalida fechamentos antigos
+let recarregarQuadroAposModal = false; // o quadro precisa recarregar ao fechar
+
+function concluirFechamentoModal() {
+  if (!recarregarQuadroAposModal || !quadro) { recarregarQuadroAposModal = false; return; }
+  recarregarQuadroAposModal = false;
+  abrirQuadro(quadro.id).then(() => atualizarSino()).catch(() => {});
+}
+
+function cancelarAnimacaoModalCartao() {
+  if (animacaoModalCartao) { animacaoModalCartao.cancel(); animacaoModalCartao = null; }
+  if (timerFecharModalCartao) { clearTimeout(timerFecharModalCartao); timerFecharModalCartao = 0; }
+  tokenFechamentoModal++;
+  concluirFechamentoModal();
+}
+
+/* Destaque do diferente (13) + pico e fim (19): o cartão que acabou
+   de ser movido ou marcado como concluído ganha um destaque breve ao
+   reaparecer no quadro. Vale por 5 s: se o cartão estiver filtrado na
+   hora, o destaque aparece quando ele voltar a ser visível. */
+let ultimoCartaoMovido = null; // {id, ate}
+let ultimoCartaoConcluido = null; // {id, ate}
+function aplicarDestaqueTemporario(el, marcador, classe) {
+  if (!marcador || Date.now() >= marcador.ate || movimentoReduzido()) return;
+  el.classList.add(classe);
+  el.addEventListener("animationend", () => el.classList.remove(classe), { once: true });
+  setTimeout(() => el.classList.remove(classe), 700);
+}
+
+/* Ação secundária (16) + animação que dá para interromper (15): quando
+   o espaço fantasma muda de lugar, os cartões vizinhos deslizam para
+   o lugar novo em vez de saltar. Só anima quem mudou de posição; uma
+   animação anterior do mesmo cartão é cancelada antes de outra começar. */
+const animacoesIrmaos = new Map(); // elemento -> Animation
+function animarDeslocamentoIrmaos(antes) {
+  for (const [el, topoAntes] of antes) {
+    if (!el.isConnected) continue;
+    const dy = topoAntes - el.getBoundingClientRect().top;
+    if (Math.abs(dy) < 1) continue;
+    const anterior = animacoesIrmaos.get(el);
+    if (anterior) anterior.cancel();
+    const anim = el.animate(
+      [{ transform: "translateY(" + dy + "px)" }, { transform: "translateY(0)" }],
+      { duration: 180, easing: "cubic-bezier(.4, 0, .2, 1)" }
+    );
+    animacoesIrmaos.set(el, anim);
+    anim.onfinish = () => { if (animacoesIrmaos.get(el) === anim) animacoesIrmaos.delete(el); };
+    anim.oncancel = () => { if (animacoesIrmaos.get(el) === anim) animacoesIrmaos.delete(el); };
+  }
+}
+
+/* Destaque do diferente (13) + Lei de Fitts (8): a coluna inteira é o
+   alvo da soltura e fica visível enquanto o cartão passa sobre ela. */
+let listaAlvoSoltura = null;
+function marcarAlvoSoltura(lista) {
+  if (listaAlvoSoltura === lista) return;
+  if (listaAlvoSoltura) listaAlvoSoltura.classList.remove("alvo-soltura");
+  listaAlvoSoltura = lista;
+  lista.classList.add("alvo-soltura");
+}
+function limparAlvoSoltura() {
+  if (listaAlvoSoltura) listaAlvoSoltura.classList.remove("alvo-soltura");
+  listaAlvoSoltura = null;
+}
+
 /* ------------------------- Arrastar e soltar ------------------------- */
 
 let placeholder = null;
@@ -2013,8 +2155,29 @@ function onArrastarSobre(ev) {
     placeholder.className = "placeholder";
   }
   const depois = elementoApos(lista, ev.clientY);
+  // Se o placeholder já está no lugar certo, nada muda: o dragover
+  // dispara sem parar enquanto o mouse fica parado.
+  const jaPosicionado = placeholder.parentNode === lista &&
+    (depois ? placeholder.nextElementSibling === depois : !placeholder.nextElementSibling);
+  if (jaPosicionado) { marcarAlvoSoltura(lista); return; }
+  // Ação secundária (16): captura onde os vizinhos estão antes de mover
+  // o placeholder, para deslizarem até o lugar novo em vez de saltar.
+  let antes = null;
+  if (!movimentoReduzido()) {
+    antes = new Map();
+    const listas = [lista];
+    if (placeholder.parentNode && placeholder.parentNode.classList &&
+        placeholder.parentNode.classList.contains("lista-cartoes")) listas.push(placeholder.parentNode);
+    for (const l of listas) {
+      for (const el of l.querySelectorAll(".cartao:not(.arrastando)")) {
+        antes.set(el, el.getBoundingClientRect().top);
+      }
+    }
+  }
   if (depois) lista.insertBefore(placeholder, depois);
   else lista.appendChild(placeholder);
+  if (antes && antes.size) animarDeslocamentoIrmaos(antes);
+  marcarAlvoSoltura(lista);
 }
 
 function elementoApos(lista, y) {
@@ -2040,8 +2203,11 @@ async function onSoltar(ev) {
   }
   placeholder.remove();
   placeholder = null;
+  limparAlvoSoltura();
   try {
     await api("/api/cartoes/" + cartaoId + "/mover", "PUT", { colunaId, posicao });
+    // Pico e fim (19): o cartão solto ganha um destaque breve ao reaparecer.
+    ultimoCartaoMovido = { id: Number(cartaoId), ate: Date.now() + 5000 };
     await abrirQuadro(quadro.id);
   } catch (e) { erroApi(e); await abrirQuadro(quadro.id); }
 }
@@ -2113,7 +2279,12 @@ function alternarPreviaDescricao() {
 
 /* ------------------------- Modal do cartão ------------------------- */
 
-async function abrirModalCartao(cartaoId) {
+async function abrirModalCartao(cartaoId, origemEl) {
+  // Continuidade (11): guarda de onde o modal vai crescer — o cartão
+  // (ou a linha, na visão em lista). A posição é conferida de novo
+  // depois da busca, caso o quadro tenha mudado no meio do caminho.
+  const origemCapturada = origemEl || document.querySelector('[data-cartao-id="' + cartaoId + '"]');
+  const rectCapturado = origemCapturada ? origemCapturada.getBoundingClientRect() : null;
   try {
     const cartao = await api("/api/cartoes/" + cartaoId);
     cartaoAberto = cartao;
@@ -2147,22 +2318,85 @@ async function abrirModalCartao(cartaoId) {
     $("#barra-progresso-subtarefas").hidden = true;
     $("#preenchimento-subtarefas").style.width = "0";
     renderizarDetalheCartao();
+    cancelarAnimacaoModalCartao();
+    $("#modal-cartao").classList.remove("fechando");
     $("#modal-cartao").classList.add("aberto");
+    // O modal cresce a partir do cartão (FLIP); sem origem, ou com
+    // movimento reduzido, abre com o fade suave do CSS.
+    if (!movimentoReduzido() && rectCapturado) {
+      const modalEl = document.querySelector("#modal-cartao .modal");
+      const elAtual = document.querySelector('[data-cartao-id="' + cartaoId + '"]');
+      const origemRect = elAtual ? elAtual.getBoundingClientRect() : rectCapturado;
+      if (modalEl) {
+        const flip = calcularFlip(origemRect, modalEl.getBoundingClientRect());
+        if (flip) {
+          animacaoModalCartao = modalEl.animate(
+            [{ transform: transformacaoFlip(flip), opacity: 0.4 }, { transform: "none", opacity: 1 }],
+            { duration: 220, easing: "cubic-bezier(.4, 0, .2, 1)" }
+          );
+          animacaoModalCartao.onfinish = () => { animacaoModalCartao = null; };
+          animacaoModalCartao.oncancel = () => { animacaoModalCartao = null; };
+        }
+      }
+    }
     $("#campo-titulo").focus();
   } catch (e) { erroApi(e); }
 }
 
 function fecharModalCartao(recarregar = false) {
-  $("#modal-cartao").classList.remove("aberto");
-  const mudou = detalheMudou || recarregar;
-  cartaoAberto = null;
-  detalheMudou = false;
+  const fundo = $("#modal-cartao");
   // Subtarefas, comentários ou anexos mudaram (ou o cartão foi
   // salvo): o quadro atrás do modal precisa recarregar para
-  // mostrar o progresso e o selo de prazo atualizados.
-  if (mudou && quadro) {
-    abrirQuadro(quadro.id).then(() => atualizarSino()).catch(() => {});
+  // mostrar o progresso e o selo de prazo atualizados. O pedido
+  // fica guardado e não se perde se o fechamento for interrompido.
+  recarregarQuadroAposModal = recarregarQuadroAposModal || detalheMudou || recarregar;
+  const cartaoId = cartaoAberto ? cartaoAberto.id : null;
+  cartaoAberto = null;
+  detalheMudou = false;
+  const concluir = () => concluirFechamentoModal();
+  if (!fundo || !fundo.classList.contains("aberto")) {
+    if (fundo) fundo.classList.remove("fechando");
+    concluir();
+    return;
   }
+  cancelarAnimacaoModalCartao();
+  fundo.classList.remove("fechando"); // resto de um fechamento interrompido
+  // Continuidade (11): o modal encolhe de volta para o cartão. Sem
+  // cartão visível, ou com movimento reduzido, fecha direto.
+  const modalEl = fundo.querySelector(".modal");
+  const cartaoEl = cartaoId ? document.querySelector('[data-cartao-id="' + cartaoId + '"]') : null;
+  if (!movimentoReduzido() && modalEl && cartaoEl) {
+    const flip = calcularFlip(cartaoEl.getBoundingClientRect(), modalEl.getBoundingClientRect());
+    if (flip) {
+      fundo.classList.add("fechando");
+      const token = tokenFechamentoModal;
+      animacaoModalCartao = modalEl.animate(
+        [{ transform: "none", opacity: 1 }, { transform: transformacaoFlip(flip), opacity: 0 }],
+        { duration: 200, easing: "cubic-bezier(.4, 0, .2, 1)" }
+      );
+      animacaoModalCartao.onfinish = () => {
+        animacaoModalCartao = null;
+        if (timerFecharModalCartao) { clearTimeout(timerFecharModalCartao); timerFecharModalCartao = 0; }
+        fundo.classList.remove("aberto");
+        fundo.classList.remove("fechando");
+        concluir();
+      };
+      animacaoModalCartao.oncancel = () => { animacaoModalCartao = null; };
+      timerFecharModalCartao = setTimeout(() => {
+        timerFecharModalCartao = 0;
+        if (token !== tokenFechamentoModal) return;
+        if (fundo.classList.contains("aberto")) {
+          fundo.classList.remove("aberto");
+          fundo.classList.remove("fechando");
+          concluir();
+        }
+      }, 300);
+      return;
+    }
+  }
+  fundo.classList.remove("aberto");
+  fundo.classList.remove("fechando");
+  concluir();
 }
 
 async function salvarModalCartao() {
