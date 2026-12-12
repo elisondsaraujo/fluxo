@@ -36,7 +36,9 @@ package com.fluxo
  *   embutido num `<iframe>` (anti-clickjacking, junto com o
  *   `X-Frame-Options: DENY`).
  * - `default-src 'self'`: o resto (áudio, vídeo, workers...) só da
- *   própria origem — o app não usa nada disso hoje.
+ *   própria origem — o service worker do PWA (`/sw.js`) e o
+ *   `manifest.json` são da própria origem e caem aqui (o script do
+ *   worker também passa por `script-src 'self'`).
  *
  * HSTS NÃO está aqui de propósito: o edge da Vercel já injeta
  * `Strict-Transport-Security: max-age=63072000; includeSubDomains;

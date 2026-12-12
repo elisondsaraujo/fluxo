@@ -3093,3 +3093,14 @@ document.addEventListener("keydown", (ev) => {
 aplicarTema(localStorage.getItem("fluxo-tema") === "escuro" ? "escuro" : "claro");
 atualizarAlternador();
 iniciarApp();
+
+/* PWA: registra o service worker (/sw.js) para o app ser instalável
+   na tela inicial. Só rede (o worker não cacheia nada) — o registro
+   é o que permite ao navegador oferecer "Instalar aplicativo". */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      /* Sem service worker o app continua funcionando normal. */
+    });
+  });
+}

@@ -1,11 +1,16 @@
 package com.fluxo
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.io.File
 import java.sql.DriverManager
+import javax.imageio.ImageIO
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -1565,6 +1570,39 @@ class FluxoTest {
         // byte a mais ou a menos invalida a verificação do domínio.
         val arquivo = File("src/main/resources/static/googlea68731363b5e2388.html")
         assertEquals("google-site-verification: googlea68731363b5e2388.html", arquivo.readText())
+    }
+
+    // ------------------------- PWA -------------------------
+
+    @Test
+    fun `pwa manifest icones e service worker existem`() {
+        val base = File("src/main/resources/static")
+        // Manifesto: JSON válido com os campos do PWA.
+        val manifesto = Json.parseToJsonElement(File(base, "manifest.json").readText()).jsonObject
+        assertEquals("Fluxo — Quadro Kanban", manifesto["name"]!!.jsonPrimitive.content)
+        assertEquals("Fluxo", manifesto["short_name"]!!.jsonPrimitive.content)
+        assertEquals("standalone", manifesto["display"]!!.jsonPrimitive.content)
+        assertEquals("/", manifesto["start_url"]!!.jsonPrimitive.content)
+        val icones = manifesto["icons"]!!.jsonArray
+        assertTrue(icones.any { it.jsonObject["sizes"]!!.jsonPrimitive.content == "192x192" })
+        assertTrue(icones.any { it.jsonObject["sizes"]!!.jsonPrimitive.content == "512x512" })
+        assertTrue(icones.any { it.jsonObject["purpose"]?.jsonPrimitive?.content == "maskable" })
+        // Ícones: PNGs válidos com as dimensões exatas.
+        val icone192 = ImageIO.read(File(base, "icon-192.png"))
+        assertNotNull(icone192)
+        assertEquals(192, icone192.width)
+        assertEquals(192, icone192.height)
+        val icone512 = ImageIO.read(File(base, "icon-512.png"))
+        assertNotNull(icone512)
+        assertEquals(512, icone512.width)
+        assertEquals(512, icone512.height)
+        // Service worker existe e o HTML referencia o manifesto.
+        assertTrue(File(base, "sw.js").readText().contains("addEventListener(\"fetch\""))
+        val index = File(base, "index.html").readText()
+        assertTrue(index.contains("rel=\"manifest\" href=\"/manifest.json\""))
+        assertTrue(index.contains("rel=\"apple-touch-icon\" href=\"/icon-192.png\""))
+        assertTrue(index.contains("name=\"theme-color\""))
+        assertTrue(File(base, "fluxo.js").readText().contains("navigator.serviceWorker.register(\"/sw.js\")"))
     }
 }
 
