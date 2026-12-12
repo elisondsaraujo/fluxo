@@ -266,6 +266,15 @@ object Validacao {
     /** Teto do nome do arquivo: 255 caracteres. */
     const val MAX_NOME_ARQUIVO = 255
     const val MAX_ANEXOS_POR_CARTAO = 10
+    /**
+     * Cota TOTAL de anexos por usuário: 100 MiB. Os arquivos vivem no
+     * banco (Neon gratuito tem 0,5–1 GB); sem cota por usuário, um
+     * único usuário autenticado enchia o banco com uploads de 5 MB
+     * dentro do rate limit de escrita. 100 MiB é generoso para uso
+     * individual (20 arquivos no teto) e deixa margem para vários
+     * usuários no plano gratuito.
+     */
+    const val COTA_ANEXOS_USUARIO_BYTES: Long = 100L * 1024 * 1024
     /** Paginação das listagens (`?limit=` e `?offset=`): padrão e teto. */
     const val LIMITE_PADRAO_LISTA = 100
     const val LIMITE_MAX_LISTA = 200

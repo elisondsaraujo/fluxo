@@ -24,6 +24,15 @@ sealed interface ConfigBanco {
 }
 
 /**
+ * Falha de conexão com o banco no meio de uma operação/transação.
+ * É um erro CONTROLADO: a rota responde 503 com mensagem genérica em
+ * pt-BR (ver StatusPages), sem vazar detalhe do driver, e a próxima
+ * operação reabre a conexão sozinha.
+ */
+class BancoIndisponivelException(causa: Throwable? = null) :
+    RuntimeException("banco temporariamente indisponível", causa)
+
+/**
  * Acesso ao banco do Fluxo.
  *
  * Uma única conexão por vez, com um lock global para serializar escritas
@@ -40,8 +49,8 @@ sealed interface ConfigBanco {
  * v3 cria `subtarefas`, `comentarios` e `anexos` (checklist, comentários e anexos do cartão).
  * v4 cria `usuarios`, `sessoes` e `codigos_verificacao` (login com
  * e-mail+senha e Google) e adiciona `usuario_id` em quadros — os
- * quadros antigos ficam com NULL e são adotados pela primeira conta
- * que fizer login (ver [RepositorioAuth.adotarOrfaos]).
+ * quadros antigos ficam com NULL e só são adotados quando existe um
+ * único usuário no sistema (ver [RepositorioAuth.adotarOrfaos]).
  * v5 cria `oauth_states` (state anti-CSRF do Google no banco, só o
  * hash SHA-256 — sem ele o callback falha quando o /google e o
  * callback caem em instâncias diferentes, como na Vercel).
@@ -76,35 +85,136 @@ class Banco(val config: ConfigBanco) {
      */
     private var conexaoInterna: Connection = novaConexao()
 
+    /**
+     * Última validação (`isValid`) bem-sucedida. Validar a cada acesso
+     * a [conexao] custava uma ida e volta ao Neon por comando JDBC
+     * (dezenas por requisição); agora a validação é amortizada: no
+     * máximo uma a cada [INTERVALO_VALIDACAO_MS]. O cenário que
+     * importa — Neon pausado após ~5 min ocioso — continua coberto:
+     * depois de ocioso, a primeira requisição valida e reabre. Se a
+     * conexão morrer no meio do tráfego, a recuperação acontece em
+     * até um intervalo (e transações que caem viram 503 controlado,
+     * ver [transacao]).
+     */
+    @Volatile
+    private var ultimaValidacaoMs: Long = System.currentTimeMillis()
+
+    /** Profundidade de transação aberta nesta instância (sob [trava]). */
+    private var profundidadeTransacao = 0
+
     /** Conexão viva: reabre sozinha quando a atual morreu. */
     val conexao: Connection
         get() = conexaoAtiva()
 
     /**
      * Devolve uma conexão viva, reabrindo quando a atual está fechada
-     * ou não responde ao `isValid`. Roda sob [trava] (o acessor
-     * sincroniza; quem já a detém — repositórios, `ping`, migrações —
-     * reentra sem travar). Se a reabertura falhar (banco realmente
-     * fora), a exceção sobe para o chamador: o /health continua
-     * devolvendo 503 nesse caso e volta a 200 sozinho quando o banco
-     * volta, sem precisar reiniciar o app.
+     * ou não responde ao `isValid` (amortizado, ver
+     * [ultimaValidacaoMs]). Roda sob [trava] (o acessor sincroniza;
+     * quem já a detém — repositórios, `ping`, migrações — reentra sem
+     * travar). Durante uma transação aberta NUNCA reabre: trocar a
+     * conexão no meio faria o `commit()` cair numa conexão nova em
+     * autocommit (exceção) e perderia o trabalho já feito na antiga —
+     * quem trata a queda é [transacao]. Se a reabertura falhar (banco
+     * realmente fora), a exceção sobe para o chamador: o /health
+     * continua devolvendo 503 nesse caso e volta a 200 sozinho quando
+     * o banco volta, sem precisar reiniciar o app.
      */
     private fun conexaoAtiva(): Connection {
         synchronized(trava) {
             val atual = conexaoInterna
-            val viva = runCatching { !atual.isClosed && atual.isValid(2) }.getOrDefault(false)
-            if (viva) return atual
+            if (profundidadeTransacao > 0) return atual
+            val agora = System.currentTimeMillis()
+            val fechada = runCatching { atual.isClosed }.getOrDefault(true)
+            if (!fechada && agora - ultimaValidacaoMs < INTERVALO_VALIDACAO_MS) {
+                return atual
+            }
+            val viva = !fechada &&
+                runCatching { atual.isValid(2) }.getOrDefault(false)
+            if (viva) {
+                ultimaValidacaoMs = agora
+                return atual
+            }
             runCatching { atual.close() }
             conexaoInterna = novaConexao()
+            ultimaValidacaoMs = System.currentTimeMillis()
             return conexaoInterna
         }
+    }
+
+    /**
+     * Transação única do app (repositórios delegam para cá): roda
+     * [bloco] com autocommit desligado na MESMA conexão do início ao
+     * fim. Transações aninhadas participam da externa (só a mais
+     * externa faz commit/rollback). Se a conexão cair no meio, faz
+     * rollback best-effort, descarta a conexão morta (a próxima
+     * operação reabre) e lança [BancoIndisponivelException] — erro
+     * controlado (503), nunca um commit numa conexão nova.
+     */
+    fun <T> transacao(bloco: () -> T): T {
+        synchronized(trava) {
+            if (profundidadeTransacao > 0) {
+                profundidadeTransacao++
+                try {
+                    return bloco()
+                } finally {
+                    profundidadeTransacao--
+                }
+            }
+            val conn = conexaoAtiva()
+            val autoCommitAntes = runCatching { conn.autoCommit }.getOrDefault(true)
+            profundidadeTransacao = 1
+            try {
+                conn.autoCommit = false
+                val resultado = bloco()
+                conn.commit()
+                return resultado
+            } catch (e: Exception) {
+                runCatching { conn.rollback() }
+                if (ehFalhaDeConexao(e, conn)) {
+                    // Descarta a conexão morta: o próximo acesso reabre.
+                    runCatching { conn.close() }
+                    ultimaValidacaoMs = 0
+                    throw BancoIndisponivelException(e)
+                }
+                throw e
+            } finally {
+                profundidadeTransacao = 0
+                runCatching { conn.autoCommit = autoCommitAntes }
+            }
+        }
+    }
+
+    /** True quando a exceção indica conexão caída (não erro de SQL comum). */
+    private fun ehFalhaDeConexao(e: Exception, conn: Connection): Boolean {
+        if (runCatching { conn.isClosed }.getOrDefault(true)) return true
+        var causa: Throwable? = e
+        while (causa != null) {
+            if (causa is java.sql.SQLException) {
+                val estado = causa.sqlState
+                // Classe 08 = connection exception (Postgres/H2).
+                if (estado != null && estado.startsWith("08")) return true
+                val msg = causa.message?.lowercase().orEmpty()
+                if ("connection" in msg && ("closed" in msg || "terminated" in msg || "reset" in msg)) {
+                    return true
+                }
+            }
+            causa = causa.cause
+        }
+        return false
     }
 
     /** Abre uma conexão nova e aplica a configuração inicial. */
     private fun novaConexao(): Connection = abrirConexao().also { conn ->
         // O Postgres já impõe chaves estrangeiras por padrão.
         if (modo == ModoBanco.SQLITE) {
-            conn.createStatement().use { it.execute("PRAGMA foreign_keys = ON") }
+            conn.createStatement().use { stmt ->
+                stmt.execute("PRAGMA foreign_keys = ON")
+                // Escritores concorrentes (outra instância/processo no
+                // mesmo arquivo) esperam em vez de falhar na hora com
+                // "database is locked" — o upsert do rate limit e as
+                // transações dependem disso para não virar 500.
+                stmt.execute("PRAGMA busy_timeout = 5000")
+            }
         }
     }
 
@@ -828,6 +938,9 @@ class Banco(val config: ConfigBanco) {
     }
 
     companion object {
+        /** Intervalo mínimo entre validações `isValid` da conexão. */
+        const val INTERVALO_VALIDACAO_MS: Long = 15_000
+
         fun resolverCaminhoBanco(dbPathEnv: String?): String =
             dbPathEnv?.takeIf { it.isNotBlank() } ?: "fluxo.db"
 

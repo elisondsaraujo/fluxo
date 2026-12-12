@@ -15,22 +15,7 @@ class Repositorio(private val banco: Banco) {
 
     private fun agora(): Long = System.currentTimeMillis()
 
-    private fun <T> tx(bloco: () -> T): T {
-        synchronized(banco.trava) {
-            val autoCommitAntes = conn.autoCommit
-            conn.autoCommit = false
-            try {
-                val resultado = bloco()
-                conn.commit()
-                return resultado
-            } catch (e: Exception) {
-                conn.rollback()
-                throw e
-            } finally {
-                conn.autoCommit = autoCommitAntes
-            }
-        }
-    }
+    private fun <T> tx(bloco: () -> T): T = banco.transacao(bloco)
 
     // ------------------------------------------------------------------
     // Quadros
@@ -1107,6 +1092,39 @@ class Repositorio(private val banco: Banco) {
         }
     }
 
+    /** Total de bytes de anexos de todos os quadros do usuário. */
+    fun totalBytesAnexosUsuario(usuarioId: Long): Long = synchronized(banco.trava) {
+        conn.prepareStatement(
+            "SELECT COALESCE(SUM(a.tamanho), 0) FROM anexos a " +
+                "JOIN cartoes c ON c.id = a.cartao_id " +
+                "JOIN colunas col ON col.id = c.coluna_id " +
+                "JOIN quadros q ON q.id = col.quadro_id " +
+                "WHERE q.usuario_id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, usuarioId)
+            stmt.executeQuery().use { rs ->
+                rs.next()
+                rs.getLong(1)
+            }
+        }
+    }
+
+    /** Dono do quadro do cartão (null = quadro órfão/legado). */
+    private fun donoDoCartao(cartaoId: Long): Long? {
+        conn.prepareStatement(
+            "SELECT q.usuario_id FROM cartoes c " +
+                "JOIN colunas col ON col.id = c.coluna_id " +
+                "JOIN quadros q ON q.id = col.quadro_id WHERE c.id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, cartaoId)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) return null
+                val dono = rs.getLong(1)
+                return if (rs.wasNull()) null else dono
+            }
+        }
+    }
+
     fun listarAnexos(
         cartaoId: Long,
         limit: Int = Validacao.LIMITE_PADRAO_LISTA,
@@ -1151,6 +1169,29 @@ class Repositorio(private val banco: Banco) {
                 throw IllegalStateException(
                     "máximo de ${Validacao.MAX_ANEXOS_POR_CARTAO} anexos por cartão atingido"
                 )
+            }
+            // Cota total por usuário (ver Validacao.COTA_ANEXOS_USUARIO_BYTES):
+            // checada dentro da transação, antes de gravar. O UPDATE
+            // sem efeito na linha do usuário trava a linha (Postgres)
+            // / o escritor (SQLite) até o commit, então dois uploads
+            // simultâneos do mesmo usuário em instâncias diferentes
+            // não furam a cota juntos. Quadro órfão sem dono não tem
+            // cota (legado; as rotas autenticadas sempre têm dono).
+            val dono = usuarioId ?: donoDoCartao(cartaoId)
+            if (dono != null) {
+                conn.prepareStatement(
+                    "UPDATE usuarios SET email = email WHERE id = ?"
+                ).use { stmt ->
+                    stmt.setLong(1, dono)
+                    stmt.executeUpdate()
+                }
+                val totalAtual = totalBytesAnexosUsuario(dono)
+                if (totalAtual + conteudo.size > Validacao.COTA_ANEXOS_USUARIO_BYTES) {
+                    throw IllegalStateException(
+                        "cota de anexos da conta atingida (100 MB). " +
+                            "Exclua anexos antigos para enviar novos."
+                    )
+                }
             }
             conn.prepareStatement(
                 "INSERT INTO anexos (cartao_id, nome, tipo_mime, tamanho, conteudo, created_at) VALUES (?, ?, ?, ?, ?, ?)",

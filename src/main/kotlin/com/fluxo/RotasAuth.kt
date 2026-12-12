@@ -38,40 +38,75 @@ private const val JANELA_AUTH_MS = 15L * 60 * 1000
 private const val REGISTRAR_GENERICO_MSG =
     "Se o e-mail estiver correto, você receberá um código de verificação."
 private const val FALHA_ENVIO_CODIGO_MSG =
-    "Não foi possível enviar o e-mail com o código. Confira a configuração do Resend e tente novamente."
+    "Não foi possível enviar o código agora. Tente novamente em alguns minutos."
+/** Tentativas de senha atual (trocar-senha/excluir conta) por usuário. */
+private const val MAX_TENTATIVAS_SENHA_ATUAL = 5
+/** Tentativas de senha atual por IP (agregado, todas as contas). */
+private const val MAX_TENTATIVAS_SENHA_ATUAL_IP = 20
+private const val JANELA_SENHA_ATUAL_MS = 15L * 60 * 1000
 
 /**
  * Cookie de sessão (lote 3): o token aleatório vai para o navegador
  * SÓ neste cookie HttpOnly — o JS não o lê (nada de localStorage) e o
  * corpo da resposta NÃO traz mais o token (ver [SessaoResposta]).
- * `Secure` segue a mesma regra do cookie de state OAuth (lote 1):
- * só em HTTPS, via [cookieStateSeguro]. `SameSite=Lax` impede o envio
+ * `Secure` só em HTTPS: vale a base configurada ([cookieStateSeguro])
+ * OU a própria requisição ter chegado por HTTPS ([cookieSeguro]) —
+ * sem `APP_BASE_URL` em produção, o cookie não sai mais sem `Secure`
+ * atrás do proxy da Vercel. `SameSite=Lax` impede o envio
  * em POSTs vindos de outro site; a checagem de `Origin`
  * ([origemPermitida]) é a segunda camada para as escritas. Funções
  * puras para testar sem subir o servidor.
  */
-fun cookieSessao(token: String, base: String): Cookie = Cookie(
+fun cookieSessao(
+    token: String,
+    base: String,
+    seguro: Boolean = cookieStateSeguro(base)
+): Cookie = Cookie(
     COOKIE_SESSAO, token,
     maxAge = MAX_AGE_COOKIE_SESSAO, path = "/", httpOnly = true,
-    secure = cookieStateSeguro(base),
+    secure = seguro,
     extensions = mapOf("SameSite" to "Lax")
 )
 
 /** Cookie de sessão expirado (logout / troca de senha): apaga o do navegador. */
-fun cookieSessaoExpirado(base: String): Cookie = Cookie(
+fun cookieSessaoExpirado(
+    base: String,
+    seguro: Boolean = cookieStateSeguro(base)
+): Cookie = Cookie(
     COOKIE_SESSAO, "",
     maxAge = 0, path = "/", httpOnly = true,
-    secure = cookieStateSeguro(base),
+    secure = seguro,
     extensions = mapOf("SameSite" to "Lax")
 )
 
 private fun ApplicationCall.emitirCookieSessao(token: String) {
-    response.cookies.append(cookieSessao(token, baseUrl()))
+    response.cookies.append(cookieSessao(token, baseUrl(), cookieSeguroNaRequisicao()))
 }
 
 private fun ApplicationCall.limparCookieSessao() {
-    response.cookies.append(cookieSessaoExpirado(baseUrl()))
+    response.cookies.append(cookieSessaoExpirado(baseUrl(), cookieSeguroNaRequisicao()))
 }
+
+/**
+ * O cookie desta requisição deve levar `Secure`? Sim quando a base
+ * configurada é HTTPS ou quando a requisição chegou por HTTPS —
+ * direto (scheme) ou atrás do proxy da Vercel (`X-Forwarded-Proto`).
+ * Forjar `X-Forwarded-Proto: https` numa requisição HTTP só faz o
+ * navegador descartar o próprio cookie: não é um rebaixamento de
+ * segurança. Função pura para testar sem subir o servidor.
+ */
+fun cookieSeguro(base: String, scheme: String?, xForwardedProto: String?): Boolean {
+    if (cookieStateSeguro(base)) return true
+    if (scheme.equals("https", ignoreCase = true)) return true
+    val primeiroProto = xForwardedProto?.split(",")?.firstOrNull()?.trim()
+    return primeiroProto.equals("https", ignoreCase = true)
+}
+
+private fun ApplicationCall.cookieSeguroNaRequisicao(): Boolean = cookieSeguro(
+    baseUrl(),
+    request.local.scheme,
+    request.headers["X-Forwarded-Proto"]
+)
 
 /** Token da sessão lido do cookie (ou null quando não há cookie). */
 internal fun ApplicationCall.tokenSessaoCookie(): String? =
@@ -186,11 +221,12 @@ class OAuthState(private val repoAuth: RepositorioAuth) {
 }
 
 /**
- * O cookie de state OAuth só leva `Secure` quando o app roda em HTTPS
- * (produção, via APP_BASE_URL): com `Secure`, o navegador nunca o envia
- * por HTTP — mas no desenvolvimento local (http://localhost:8080) o
- * cookie com `Secure` seria descartado e o login Google quebraria.
- * Função pura para o teste não depender da variável de ambiente.
+ * A base configurada é HTTPS? Com `Secure`, o navegador nunca envia
+ * o cookie por HTTP — mas no desenvolvimento local
+ * (http://localhost:8080) o cookie com `Secure` seria descartado e o
+ * login quebraria. A decisão final combina esta checagem com o
+ * scheme da requisição (ver [cookieSeguro]). Função pura para o
+ * teste não depender da variável de ambiente.
  */
 fun cookieStateSeguro(base: String): Boolean = base.startsWith("https://")
 
@@ -199,7 +235,7 @@ private fun ApplicationCall.emitirCookieStateOAuth(state: String) {
         Cookie(
             COOKIE_STATE_OAUTH, state,
             maxAge = 600, path = "/", httpOnly = true,
-            secure = cookieStateSeguro(baseUrl()),
+            secure = cookieSeguroNaRequisicao(),
             extensions = mapOf("SameSite" to "Lax")
         )
     )
@@ -210,7 +246,7 @@ private fun ApplicationCall.limparCookieStateOAuth() {
         Cookie(
             COOKIE_STATE_OAUTH, "",
             maxAge = 0, path = "/", httpOnly = true,
-            secure = cookieStateSeguro(baseUrl()),
+            secure = cookieSeguroNaRequisicao(),
             extensions = mapOf("SameSite" to "Lax")
         )
     )
@@ -235,6 +271,37 @@ private suspend fun ApplicationCall.limitarAuth(email: String, limitador: Limita
 
 private suspend fun ApplicationCall.limitarOAuthInicio(limitador: LimitadorRate): Boolean {
     if (!limitador.tentar("auth:oauth-ip:${ipCliente()}", 200, JANELA_AUTH_MS)) {
+        respond(
+            HttpStatusCode.TooManyRequests,
+            ErroResposta("Muitas tentativas. Aguarde 15 minutos.")
+        )
+        return false
+    }
+    return true
+}
+
+/**
+ * Limite de tentativas de SENHA ATUAL em /trocar-senha e
+ * DELETE /conta: 5 por usuário + 20 por IP em 15 min, no mesmo balde
+ * para os dois endpoints. Sem ele, quem roubou uma sessão podia
+ * tentar adivinhar a senha atual sem freio (cada tentativa custa um
+ * PBKDF2, mas não havia teto). Conta toda tentativa que chega à
+ * verificação, certa ou errada. Responde 429 quando estoura.
+ */
+private suspend fun ApplicationCall.limitarSenhaAtual(
+    usuarioId: Long,
+    limitador: LimitadorRate
+): Boolean {
+    val ip = ipCliente()
+    if (!limitador.tentar(
+            "senha-atual:usuario:$usuarioId",
+            MAX_TENTATIVAS_SENHA_ATUAL, JANELA_SENHA_ATUAL_MS
+        ) ||
+        !limitador.tentar(
+            "senha-atual:ip:$ip",
+            MAX_TENTATIVAS_SENHA_ATUAL_IP, JANELA_SENHA_ATUAL_MS
+        )
+    ) {
         respond(
             HttpStatusCode.TooManyRequests,
             ErroResposta("Muitas tentativas. Aguarde 15 minutos.")
@@ -616,6 +683,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
                         ErroResposta("Sua conta entra com o Google e não tem senha para trocar.")
                     )
                 }
+                if (!call.limitarSenhaAtual(usuarioId, limitador)) return@post
                 if (!verificarSenhaEmIO(req.senhaAtual, hash)) {
                     // 400, não 401: o api() do frontend trata qualquer
                     // 401 como sessão expirada e deslogaria o usuário —
@@ -663,6 +731,7 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
                     )
                 val hash = usuario.senhaHash
                 if (hash != null) {
+                    if (!call.limitarSenhaAtual(usuarioId, limitador)) return@delete
                     if (req.senhaAtual.isNullOrBlank() ||
                         !verificarSenhaEmIO(req.senhaAtual, hash)
                     ) {

@@ -143,6 +143,34 @@ class SegurancaTest {
     }
 
     @Test
+    fun `cookieSeguro deriva da requisicao quando a base nao e https`() {
+        // Base https: sempre Secure (comportamento anterior).
+        assertTrue(cookieSeguro("https://exemplo.com", "http", null))
+        // Sem APP_BASE_URL https, mas requisição HTTPS direta: Secure.
+        assertTrue(cookieSeguro("http://localhost:8080", "https", null))
+        // Atrás do proxy da Vercel: X-Forwarded-Proto https manda.
+        assertTrue(cookieSeguro("http://localhost:8080", "http", "https"))
+        assertTrue(cookieSeguro("http://localhost:8080", "http", "https, http"))
+        // Tudo HTTP (desenvolvimento local): sem Secure, senão o
+        // navegador descarta o cookie e o login quebra.
+        assertFalse(cookieSeguro("http://localhost:8080", "http", null))
+        assertFalse(cookieSeguro("http://localhost:8080", "http", "http"))
+        assertFalse(cookieSeguro("", null, null))
+        // O cookie de sessão respeita a decisão derivada.
+        assertTrue(cookieSessao("t", "http://localhost:8080", seguro = true).secure)
+        assertFalse(cookieSessao("t", "http://localhost:8080", seguro = false).secure)
+    }
+
+    @Test
+    fun `aviso de remetente padrao nao vaza segredo`() {
+        val aviso = EnvioEmail.avisoRemetentePadrao()
+        assertTrue(aviso.contains("RESEND_FROM"))
+        assertTrue(aviso.contains("onboarding@resend.dev"))
+        assertFalse(aviso.contains("re_"))
+        assertFalse(aviso.contains("RESEND_API_KEY="))
+    }
+
+    @Test
     fun `origemPermitida aceita ausente base e mesmo host e recusa o resto`() {
         val base = "https://fluxo-elisonaraujos-projects.vercel.app"
         assertTrue(origemPermitida(null, base, "fluxo-elisonaraujos-projects.vercel.app"))

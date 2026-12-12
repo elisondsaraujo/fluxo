@@ -659,7 +659,7 @@ async function fazerLogin() {
       // E-mail não verificado: vai para a verificação (o login NÃO
       // reenvia código sozinho — o 403 orienta o botão "Reenviar código").
       emailEmVerificacao = email;
-      $("#texto-verificar").textContent = "Sua conta ainda não foi verificada. Digite o código de 6 dígitos enviado para " + email + " ou peça outro código";
+      $("#texto-verificar").textContent = "Sua conta ainda não foi verificada. Digite o código de 6 dígitos enviado para " + email + " ou peça outro código pelo botão Reenviar código";
       mostrarPainelLogin("verificar");
     } else {
       mostrarErroLogin(e.message || "Não foi possível entrar.");
@@ -675,9 +675,12 @@ async function criarConta() {
   try {
     await apiAuth("/api/auth/registrar", "POST", { email, senha, nome: nome || undefined });
     emailEmVerificacao = email;
-    $("#texto-verificar").textContent = "Enviamos um código de 6 dígitos para " + email + ". Digite-o abaixo para verificar sua conta";
+    // Texto neutro de propósito: a resposta do /registrar é genérica
+    // (anti-enumeração) e NÃO confirma que o código foi enviado. Se
+    // ele não chegar, o botão Reenviar código avisa a falha na hora.
+    $("#texto-verificar").textContent = "Se o e-mail estiver correto, você receberá um código de 6 dígitos em " + email + ". Digite-o abaixo para verificar sua conta. Se não chegar em alguns minutos, use o botão Reenviar código";
     mostrarPainelLogin("verificar");
-    toast("Conta criada. Verifique o código no seu e-mail");
+    toast("Confira seu e-mail para ver o código de verificação");
   } catch (e) { mostrarErroLogin(e.message || "Não foi possível criar a conta."); }
 }
 
@@ -696,7 +699,15 @@ async function reenviarCodigo() {
   try {
     await apiAuth("/api/auth/reenviar-codigo", "POST", { email: emailEmVerificacao });
     toast("Novo código enviado");
-  } catch (e) { mostrarErroLogin(e.message || "Não foi possível reenviar o código."); }
+  } catch (e) {
+    // 502 = o servidor não conseguiu enviar: avisa claramente, sem
+    // deixar o usuário esperando um código que nunca chega.
+    if (e.status === 502) {
+      mostrarErroLogin("O código não pôde ser enviado agora. Tente de novo em alguns minutos.");
+    } else {
+      mostrarErroLogin(e.message || "Não foi possível reenviar o código.");
+    }
+  }
 }
 
 async function pedirRedefinicao() {
@@ -705,7 +716,7 @@ async function pedirRedefinicao() {
   try {
     await apiAuth("/api/auth/esqueci-senha", "POST", { email });
     emailEmVerificacao = email;
-    $("#texto-redefinir").textContent = "Se a conta existir, enviamos um código de 6 dígitos para " + email + ". Digite-o abaixo com a senha nova";
+    $("#texto-redefinir").textContent = "Se a conta existir, você receberá um código de 6 dígitos em " + email + ". Digite-o abaixo com a senha nova";
     mostrarPainelLogin("redefinir");
   } catch (e) { mostrarErroLogin(e.message || "Não foi possível enviar o código."); }
 }

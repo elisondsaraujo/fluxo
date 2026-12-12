@@ -18,9 +18,11 @@ não como exercício de aula.
 > ser só uma tela vazia (primeira experiência guiada, Fase 1).
 >
 > **Adoção de quadros antigos:** quadros criados antes do login não
-> têm dono (`usuario_id` NULL) e são adotados pela primeira conta que
-> fizer login depois da migração. É um app de um usuário só — a
-> adoção acontece uma única vez, na primeira sessão criada.
+> têm dono (`usuario_id` NULL) e só são adotados quando existe um
+> único usuário no sistema — o cenário legado de um usuário só, na
+> primeira sessão criada. Com vários usuários, quadros órfãos não
+> são entregues a quem logar primeiro: ficam sem dono até uma
+> decisão manual.
 
 ### Demonstração pública (sem login)
 
@@ -46,7 +48,7 @@ A demonstração existe e a Fase 1 foi concluída (frontend separado em `fluxo.c
 | --- | --- | --- |
 | 1 | Fundação e qualidade | Organizar o frontend sem quebrar funcionalidades, revisar a arquitetura Kotlin, corrigir inconsistências entre documentação e código, CI/CD, Docker/deploy e testes de regressão. Primeira experiência guiada para conta nova não começar numa tela vazia. |
 | 2 | Experiência premium | Redesign completo, dashboard, onboarding, animações discretas (150–250 ms), acessibilidade e responsividade real em celular, tablet e desktop. |
-| 3 | Segurança e confiabilidade | MFA/2FA, rate limit distribuído, backup e recuperação do PostgreSQL, monitoramento de erros e auditoria de operações. |
+| 3 | Segurança e confiabilidade | MFA/2FA, backup e recuperação do PostgreSQL, monitoramento de erros e auditoria de operações. (Rate limit distribuído no banco: feito.) |
 | 4 | Recursos empresariais | Múltiplos usuários, equipes e convites por e-mail, permissões por quadro, atribuição de responsáveis, histórico e notificações persistentes. Exige mudança real no modelo de dados e na autorização do backend. |
 | 5 | Apresentação comercial | Demonstração interativa, documentação técnica, página institucional, capturas reais do produto e apresentação de arquitetura e segurança. |
 
@@ -58,7 +60,7 @@ A demonstração existe e a Fase 1 foi concluída (frontend separado em `fluxo.c
 | Backend | Kotlin + Ktor | Manter e fortalecer — sem reescrever nem trocar de linguagem |
 | Banco | SQLite / PostgreSQL | Melhorar consultas e escalabilidade |
 | Autenticação | Google e e-mail com código de 6 dígitos | MFA e gestão de dispositivos (Fase 3) |
-| Segurança | Headers, sessão HttpOnly e rate limit | Rate limit no banco desde o lote 2; auditoria (Fase 3) |
+| Segurança | Headers, sessão HttpOnly e rate limit | Rate limit atômico no banco (lote 2 + upsert em 2026-12-12); auditoria (Fase 3) |
 | Testes | Unitários e E2E | CI no GitHub Actions, verde na `main` (ver “Testes”) |
 | Demonstração | Dados isolados no navegador, sem chamadas a `/api/*` | Experiência guiada e mais completa |
 | Compartilhamento | Apenas cópia de link | Compartilhamento real com permissões (Fase 4) |
@@ -114,7 +116,7 @@ botão com efeito real.
   permissões por quadro, comentários com autor, histórico de
   alterações, notificações, filtros salvos, exportação CSV/JSON/PDF
   e arquivamento com recuperação.
-- **Engenharia:** MFA, rate limit distribuído, paginação, logs
+- **Engenharia:** MFA, paginação, logs
   estruturados, monitoramento, backup do PostgreSQL, testes de
   integração, CI/CD, testes de acessibilidade e política de retenção
   de dados.
@@ -179,10 +181,15 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   senha atual quando a conta tem senha (conta só-Google exclui só com
   a confirmação) e apaga a conta e todos os dados dela — quadros,
   cartões, subtarefas, comentários, anexos, sessões e códigos; a
-  sessão morre junto e o app volta ao login. Rate limit:
+  sessão morre junto e o app volta ao login. Trocar a senha e
+  excluir a conta limitam as tentativas de senha atual: 5 por
+  usuário + 20 por IP em 15 min (429 depois disso). Rate limit:
   10 tentativas por IP+e-mail em 15 min + agregado 200/IP/15 min nas
   rotas de auth (o callback do Google também é limitado) e 300/usuário
   + 200/IP em 15 min nas rotas de escrita (GETs não são limitados).
+  Os contadores são incrementados atomicamente no banco (upsert),
+  então valem entre instâncias sem perder incrementos nem estourar
+  em inserção simultânea da mesma chave.
   Headers de segurança (CSP, nosniff, DENY, no-referrer,
   Permissions-Policy) em todas as respostas — o HSTS vem do edge da
   Vercel, não do app. Anexos têm o tipo derivado por magic bytes
@@ -212,7 +219,9 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   descrição, prazo, prioridade, **subtarefas** (checklist com
   progresso `✓ x/y` no cartão e na lista), **comentários** e
   **anexos** (guardados no banco — a Vercel não tem disco — máx.
-  5 MB por arquivo e 10 por cartão). O selo de prazo mostra
+  5 MB por arquivo, 10 por cartão e cota total de 100 MB por
+  usuário; acima da cota o upload é recusado com aviso). O selo de
+  prazo mostra
   "Hoje", "Amanhã", "Em X dias" ou "Atrasado há X dias".
 - **Primeira experiência guiada:** conta nova sem quadros vê a tela
   vazia com a opção de criar o quadro modelo Consultório Médico em
@@ -462,11 +471,11 @@ com `Origin` de outro site dão 403 (CSRF).
 | `POST` | `/api/auth/registrar` | Cria a conta: `{email, senha, nome?}` — responde **sempre 201** genérico, sem revelar se o e-mail já existe. O nome é opcional; vazio, usa o prefixo do e-mail. |
 | `POST` | `/api/auth/verificar` | Confirma o código: `{email, codigo}` → `{usuario}` + cookie de sessão HttpOnly |
 | `POST` | `/api/auth/login` | `{email, senha}` — só com e-mail verificado; login de não-verificada **não** reenvia código (403 orientando o botão de reenvio); responde `{usuario}` + cookie de sessão HttpOnly |
-| `POST` | `/api/auth/reenviar-codigo` | Reenvia o código: `{email}` — intervalo mínimo de 60 s (429 antes disso) |
+| `POST` | `/api/auth/reenviar-codigo` | Reenvia o código: `{email}` — intervalo mínimo de 60 s (429 antes disso); falha no envio → 502 com mensagem genérica (sem detalhe interno) |
 | `POST` | `/api/auth/logout` | Revoga a sessão atual e limpa o cookie |
-| `POST` | `/api/auth/trocar-senha` | `{senhaAtual, novaSenha}` — exige a senha atual; revoga TODAS as sessões, inclusive a atual (o frontend volta ao login). Contas Google (sem senha) → 400. |
+| `POST` | `/api/auth/trocar-senha` | `{senhaAtual, novaSenha}` — exige a senha atual (máx. 5 tentativas/usuário em 15 min → 429); revoga TODAS as sessões, inclusive a atual (o frontend volta ao login). Contas Google (sem senha) → 400. |
 | `POST` | `/api/auth/revogar-todas` | Revoga todas as sessões exceto a atual ("encerrar outras sessões"). |
-| `DELETE` | `/api/auth/conta` | Exclui a conta logada e todos os dados dela: `{senhaAtual?}` — exige a senha atual quando a conta tem senha (errada ou ausente → 400); conta só-Google exclui só com a confirmação. Revoga a sessão e limpa o cookie. |
+| `DELETE` | `/api/auth/conta` | Exclui a conta logada e todos os dados dela: `{senhaAtual?}` — exige a senha atual quando a conta tem senha (errada ou ausente → 400; máx. 5 tentativas/usuário em 15 min → 429); conta só-Google exclui só com a confirmação. Revoga a sessão e limpa o cookie. |
 | `GET` | `/api/auth/eu` | `{id, email, nome, provider, emailVerificado}` da sessão |
 | `POST` | `/api/auth/esqueci-senha` | `{email}` — sempre 200 genérico (não revela se a conta existe) |
 | `POST` | `/api/auth/redefinir-senha` | `{email, codigo, novaSenha}` — reusa `codigos_verificacao` (um código por e-mail: redefinir invalida o código de cadastro e vice-versa) e marca o e-mail como verificado; revoga todas as sessões |
@@ -507,7 +516,7 @@ com `Origin` de outro site dão 403 (CSRF).
 | `POST` | `/api/cartoes/{id}/comentarios` | Cria comentário: `{texto}` |
 | `DELETE` | `/api/comentarios/{id}` | Exclui o comentário |
 | `GET` | `/api/cartoes/{id}/anexos` | Lista anexos do cartão (só metadados) |
-| `POST` | `/api/cartoes/{id}/anexos` | Upload multipart (campo `arquivo`, máx. 5 MB → 413; máx. 10 por cartão) |
+| `POST` | `/api/cartoes/{id}/anexos` | Upload multipart (campo `arquivo`, máx. 5 MB → 413; máx. 10 por cartão; cota total de 100 MB por usuário → 400) |
 | `GET` | `/api/anexos/{id}` | Abre o anexo (`inline` para imagem/PDF, `attachment` para o resto) |
 | `DELETE` | `/api/anexos/{id}` | Exclui o anexo |
 
@@ -570,7 +579,7 @@ com `node --check` e o `Dockerfile` com `docker build`), e
 **localmente**, com `gradle test` na máquina. Sem o CI verde, nenhum
 deploy é considerado validado.
 
-Verificação local feita aqui (2026-12-11, sobre a `main` em `c38688bb`): **suíte 129/129** (SQLite + Postgres via H2 em modo PostgreSQL — migrações v1–v8, auth, rate limit no banco, bloqueio progressivo com decaimento, excluir conta, PWA, páginas legais), **e2e 194/194** no SQLite (servidor no ar, auth completa com código carimbado no banco de teste, isolamento por usuário, tarefas com subtarefas/comentários/anexos, arquivamento e duplicação, persistência após reiniciar, páginas legais públicas, headers de segurança, bloqueio progressivo de login, trocar-senha e revogar-todas, consumo atômico do código, rate limit de escrita e do callback, anexos por magic bytes) + **e2e 55/55** no caminho Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL) + **teste de frontend 137/137** em jsdom (layout, tema, páginas legais, login e Configurações — `~/workspace/fluxo-scripts/fluxo-domtest/`). O CI está verde na `main` (verificado em 2026-12-11: runs em `c38688bb`, `f330607` e `207caece`, todos `success`).
+Verificação local feita aqui (2026-12-12, sobre a branch `muse-fluxo-correcoes-2026-12-12`): **suíte 135/135** (SQLite + Postgres via H2 em modo PostgreSQL — migrações v1–v8, auth, rate limit no banco, bloqueio progressivo com decaimento, excluir conta, PWA, páginas legais), **e2e 197/197** no SQLite (servidor no ar, auth completa com código carimbado no banco de teste, isolamento por usuário, tarefas com subtarefas/comentários/anexos, arquivamento e duplicação, persistência após reiniciar, páginas legais públicas, headers de segurança, bloqueio progressivo de login, trocar-senha e revogar-todas, consumo atômico do código, rate limit de escrita e do callback, anexos por magic bytes) + **e2e 55/55** no caminho Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL) + **teste de frontend 139/139** em jsdom (layout, tema, páginas legais, login e Configurações — `~/workspace/fluxo-scripts/fluxo-domtest/`). O CI está verde na `main` (verificado em 2026-12-11: runs em `c38688bb`, `f330607` e `207caece`, todos `success`).
 
 > Não verificado localmente: o fluxo real do Google e do Resend (sem credenciais nesta VM) e a conexão real com o Neon (o caminho Postgres foi validado contra o H2 em modo PostgreSQL). O deploy na Vercel é verificado a cada envio (`/health` e as páginas nos dois domínios). Nesta VM o `gradle test` não roda direto (o sandbox bloqueia TCP entre processos JVM); a verificação local usa `kotlinc` + JUnit Console. Rodar o `gradle test` na máquina/CI antes do merge.
 
@@ -588,12 +597,15 @@ Auditoria de 2026-12-07 (branch `muse-fluxo-seguranca-2026-12-07`):
 - **MFA/2FA, captcha e WAF** — não implementados; aguardam decisão.
 - **Token em cookie HttpOnly** — feito na revisão lote 3 (2026-12-07):
   a sessão vive no cookie HttpOnly `fluxo_sessao` (`SameSite=Lax`,
-  `Secure` só em HTTPS, 7 dias); o corpo da resposta não traz mais o
+  `Secure` em HTTPS — pela base configurada ou pelo scheme/
+  `X-Forwarded-Proto` da requisição, então não sai sem `Secure`
+  atrás do proxy mesmo sem `APP_BASE_URL` —, 7 dias); o corpo da resposta não traz mais o
   token, o `Authorization: Bearer` não é aceito e as escritas exigem
   `Origin` própria (CSRF).
 - **Paginação/N+1** — feito no lote 2 (2026-12-07): listagens
   paginadas (padrão 100, teto 200, `X-Total-Count`) e fim do N+1
   colunas→cartões.
-- **Rate limit no banco** — feito no lote 2 (2026-12-07): limites em
-  `limites_rate`, persistem entre restarts e valem entre instâncias
-  (mesmo banco Postgres na Vercel).
+- **Rate limit no banco** — feito no lote 2 (2026-12-07) e tornado
+  atômico entre instâncias em 2026-12-12: limites em `limites_rate`
+  com incremento por upsert em um único comando SQL, persistem entre
+  restarts e valem entre instâncias (mesmo banco Postgres na Vercel).

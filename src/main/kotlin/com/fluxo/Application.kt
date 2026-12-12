@@ -37,6 +37,12 @@ fun main() {
     }
     if (!EnvioEmail.configurado()) {
         println("Aviso: RESEND_API_KEY não definida — o login por e-mail não envia código (veja o README).")
+    } else if (EnvioEmail.usaRemetentePadrao()) {
+        // Remetente padrão do Resend só entrega para o e-mail da
+        // própria conta: sem este aviso, o cadastro de terceiros
+        // falhava em silêncio e ninguém sabia o porquê no log.
+        // O aviso não contém segredo (nem a chave, nem e-mails).
+        println(EnvioEmail.avisoRemetentePadrao())
     }
 
     println("Fluxo — quadro Kanban")
@@ -88,6 +94,19 @@ fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: Reposito
         }
         proceed()
     }
+    // JDBC fora do event loop: TODAS as rotas /api/* (e o /health)
+    // rodam no dispatcher IO. Os repositórios são síncronos (JDBC
+    // bloqueante) e antes executavam nas threads de evento do Netty
+    // — uma consulta lenta ao Neon atrasava todas as requisições.
+    // Arquivos estáticos e páginas legais ficam fora (sem banco).
+    intercept(ApplicationCallPipeline.Call) {
+        val caminho = call.request.path()
+        if (caminho == "/health" || caminho.startsWith("/api")) {
+            emIO { proceed() }
+        } else {
+            proceed()
+        }
+    }
     install(ContentNegotiation) {
         json(
             Json {
@@ -103,6 +122,15 @@ fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: Reposito
     install(StatusPages) {
         exception<SerializationException> { call, _ ->
             call.respond(HttpStatusCode.BadRequest, ErroResposta("corpo inválido"))
+        }
+        exception<BancoIndisponivelException> { call, _ ->
+            // Conexão caída no meio da operação: erro controlado,
+            // sem detalhe interno; a próxima requisição reabre.
+            System.err.println("ERRO: banco temporariamente indisponível")
+            call.respond(
+                HttpStatusCode.ServiceUnavailable,
+                ErroResposta("Serviço temporariamente indisponível. Tente novamente em alguns instantes.")
+            )
         }
         exception<Throwable> { call, causa ->
             // Só a classe da exceção vai para o log: a mensagem pode

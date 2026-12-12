@@ -1402,17 +1402,26 @@ class FluxoTest {
     }
 
     @Test
-    fun `adocao de orfaos so pega quadros sem dono e so uma vez`() {
+    fun `adocao de orfaos so acontece com um unico usuario`() {
+        val orfao = repo.criarQuadro("Órfão", "branco", "#0079bf")
+        val idA = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        // Único usuário do sistema (cenário legado): adota, uma vez só.
+        assertEquals(1, repoAuth.adotarOrfaos(idA))
+        assertEquals(0, repoAuth.adotarOrfaos(idA))
+        assertTrue(repo.quadroPertenceA(orfao.id, idA))
+    }
+
+    @Test
+    fun `adocao de orfaos nao entrega a ninguem com varios usuarios`() {
         val orfao = repo.criarQuadro("Órfão", "branco", "#0079bf")
         val idA = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
         val idB = repoAuth.criarUsuarioEmail("b@exemplo.com", Senhas.hash("senha-boa-123"))!!
-        // A primeira conta que loga adota o órfão; B não adota mais nada.
-        assertEquals(1, repoAuth.adotarOrfaos(idA))
+        // Com dois usuários, quem logar primeiro NÃO pega o órfão.
         assertEquals(0, repoAuth.adotarOrfaos(idA))
         assertEquals(0, repoAuth.adotarOrfaos(idB))
-        assertTrue(repo.quadroPertenceA(orfao.id, idA))
+        assertFalse(repo.quadroPertenceA(orfao.id, idA))
         assertFalse(repo.quadroPertenceA(orfao.id, idB))
-        // Quadros com dono não são adotados por ninguém.
+        // Quadros com dono também não são adotados por ninguém.
         val deA = repo.criarQuadroPara(idA, "De A", "branco", "#0079bf")
         assertEquals(0, repoAuth.adotarOrfaos(idB))
         assertTrue(repo.quadroPertenceA(deA.id, idA))
@@ -1475,6 +1484,118 @@ class FluxoTest {
                 assertTrue(rs.next())
                 assertEquals(0, rs.getInt(1))
             }
+        }
+    }
+
+    @Test
+    fun `rate limit atomico entre instancias simultaneas no mesmo arquivo`() {
+        // Várias instâncias (conexões separadas, como containers da
+        // Vercel) inserindo/incrementando a MESMA chave nova ao mesmo
+        // tempo: nenhuma estoura a chave primária, nenhum incremento
+        // se perde e exatamente o teto é permitido.
+        val arquivo = File.createTempFile("fluxo-rate-", ".db")
+        arquivo.delete()
+        val bancos = (1..4).map { Banco(arquivo.absolutePath) }
+        try {
+            val chave = "teste-rate-concorrente"
+            val teto = 20
+            val permitidos = java.util.concurrent.atomic.AtomicInteger(0)
+            val largada = java.util.concurrent.CountDownLatch(1)
+            val threads = bancos.flatMap { b ->
+                (1..10).map {
+                    Thread {
+                        largada.await()
+                        if (LimitadorRate(b).tentar(chave, teto, 60_000)) {
+                            permitidos.incrementAndGet()
+                        }
+                    }
+                }
+            }
+            threads.forEach { it.start() }
+            largada.countDown()
+            threads.forEach { it.join(30_000) }
+            assertEquals(teto, permitidos.get())
+            bancos[0].conexao.createStatement().use { stmt ->
+                stmt.executeQuery(
+                    "SELECT contador FROM limites_rate WHERE chave = '$chave'"
+                ).use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(40, rs.getInt(1))
+                }
+            }
+        } finally {
+            bancos.forEach { it.fechar() }
+            arquivo.delete()
+            File(arquivo.absolutePath + "-journal").delete()
+            File(arquivo.absolutePath + "-wal").delete()
+            File(arquivo.absolutePath + "-shm").delete()
+        }
+    }
+
+    @Test
+    fun `cota total de anexos por usuario bloqueia acima de 100 MB`() {
+        val dono = repoAuth.criarUsuarioEmail("dono@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val quadro = repo.criarQuadroPara(dono, "Q", "branco", "#0079bf")
+        val cartaoId = repo.criarCartao(
+            quadro.colunas[0].id, "C", "", "media", null, dono
+        )!!.id
+        // Semeia um anexo "grande" direto no banco (tamanho gravado
+        // perto da cota, conteúdo pequeno): a cota soma `tamanho`.
+        banco.conexao.prepareStatement(
+            "INSERT INTO anexos (cartao_id, nome, tipo_mime, tamanho, conteudo, created_at) " +
+                "VALUES (?, 'grande.bin', 'application/octet-stream', ?, ?, ?)"
+        ).use { stmt ->
+            stmt.setLong(1, cartaoId)
+            stmt.setLong(2, Validacao.COTA_ANEXOS_USUARIO_BYTES - 10)
+            stmt.setBytes(3, byteArrayOf(1))
+            stmt.setLong(4, System.currentTimeMillis())
+            stmt.executeUpdate()
+        }
+        assertEquals(
+            Validacao.COTA_ANEXOS_USUARIO_BYTES - 10,
+            repo.totalBytesAnexosUsuario(dono)
+        )
+        // 11 bytes estouram a cota: recusado com mensagem clara.
+        val erro = assertThrows<IllegalStateException> {
+            repo.criarAnexo(cartaoId, "a.txt", "text/plain", ByteArray(11), dono)
+        }
+        assertTrue(erro.message!!.contains("cota de anexos"))
+        // 10 bytes cabem exatamente na cota.
+        assertNotNull(repo.criarAnexo(cartaoId, "b.txt", "text/plain", ByteArray(10), dono))
+        assertEquals(Validacao.COTA_ANEXOS_USUARIO_BYTES, repo.totalBytesAnexosUsuario(dono))
+        // Outro usuário tem a cota dele, intacta.
+        val outro = repoAuth.criarUsuarioEmail("outro@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        assertEquals(0, repo.totalBytesAnexosUsuario(outro))
+    }
+
+    @Test
+    fun `transacao com conexao caida vira erro controlado e banco reabre`() {
+        val arquivo = File.createTempFile("fluxo-tx-", ".db")
+        arquivo.delete()
+        val bancoArquivo = Banco(arquivo.absolutePath)
+        try {
+            // Fecha a conexão NO MEIO da transação (simula a queda):
+            // o erro é controlado (BancoIndisponivelException), sem
+            // commit numa conexão nova em autocommit.
+            assertThrows<BancoIndisponivelException> {
+                bancoArquivo.transacao {
+                    bancoArquivo.fechar()
+                    bancoArquivo.conexao.createStatement().use { stmt ->
+                        stmt.executeUpdate(
+                            "INSERT INTO quadros (nome, cor, created_at) VALUES ('X', '#0079bf', 1)"
+                        )
+                    }
+                }
+            }
+            // A próxima operação reabre a conexão sozinha.
+            assertTrue(bancoArquivo.ping())
+            assertEquals(0, Repositorio(bancoArquivo).listarQuadros().size)
+        } finally {
+            bancoArquivo.fechar()
+            arquivo.delete()
+            File(arquivo.absolutePath + "-journal").delete()
+            File(arquivo.absolutePath + "-wal").delete()
+            File(arquivo.absolutePath + "-shm").delete()
         }
     }
 

@@ -687,15 +687,18 @@ class FluxoPostgresTest {
         val orfao = repo.criarQuadro("Órfão", "branco", "#0079bf")
         val idA = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
         val idB = repoAuth.criarUsuarioEmail("b@exemplo.com", Senhas.hash("senha-boa-123"))!!
-        assertEquals(1, repoAuth.adotarOrfaos(idA))
+        // Com dois usuários, ninguém adota o órfão (nem quem loga
+        // primeiro): adoção só com um único usuário no sistema.
+        assertEquals(0, repoAuth.adotarOrfaos(idA))
         assertEquals(0, repoAuth.adotarOrfaos(idB))
-        assertTrue(repo.quadroPertenceA(orfao.id, idA))
+        assertFalse(repo.quadroPertenceA(orfao.id, idA))
+        assertFalse(repo.quadroPertenceA(orfao.id, idB))
         val quadroA = repo.criarQuadroPara(idA, "Quadro de A", "branco", "#0079bf")
         assertTrue(repo.listarQuadrosPara(idB).isEmpty())
         assertNull(repo.buscarQuadroPara(quadroA.id, idB))
         assertNull(repo.duplicarQuadroPara(quadroA.id, idB))
         assertNotNull(repo.duplicarQuadroPara(quadroA.id, idA))
-        assertEquals(3, repo.listarQuadrosPara(idA).size)
+        assertEquals(2, repo.listarQuadrosPara(idA).size)
     }
 
     @Test

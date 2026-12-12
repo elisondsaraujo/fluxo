@@ -210,9 +210,22 @@ object EmailUtil {
  * tinha o seu próprio mapa em memória — um atacante distribuía
  * requisições entre instâncias e contornava os limites, e restarts
  * zeravam tudo. No banco, qualquer instância vê o mesmo contador.
- * A trava global do banco serializa o check-and-increment (o app já
- * usa uma única conexão), então não precisa de sintaxe de upsert por
- * dialeto — funciona igual em SQLite, Postgres e H2.
+ *
+ * O incremento é ATÔMICO entre instâncias: um único comando SQL
+ * (upsert `ON CONFLICT DO UPDATE ... RETURNING` no Postgres e no
+ * SQLite) cria a chave ou incrementa/reinicia a janela e devolve o
+ * contador já atualizado. A versão anterior lia e gravava em passos
+ * separados sob um `synchronized` que só valia dentro da JVM: duas
+ * instâncias podiam tentar o INSERT da mesma chave nova ao mesmo
+ * tempo (uma estourava a chave primária e virava 500) e incrementos
+ * simultâneos se perdiam. O `synchronized(banco.trava)` continua só
+ * para proteger a conexão única desta instância (JDBC não é
+ * thread-safe), não como garantia entre instâncias.
+ *
+ * Exceção: o H2 dos testes (modo PostgreSQL) não suporta
+ * `ON CONFLICT` nem `RETURNING`; nele cai para UPDATE atômico +
+ * INSERT com retry em violação de unicidade. Produção (Postgres) e
+ * desenvolvimento (SQLite) usam sempre o upsert atômico.
  *
  * A janela guardada é a da primeira gravação da chave: se a mesma
  * chave for usada com janelas diferentes, a expiração segue a janela
@@ -222,6 +235,10 @@ object EmailUtil {
 class LimitadorRate(private val banco: Banco) {
     /** Última varredura de expurgo (amortizada: no máximo 1 por minuto). */
     private val ultimaVarreduraMs = java.util.concurrent.atomic.AtomicLong(0)
+
+    /** True só no H2 dos testes (sem ON CONFLICT/RETURNING). */
+    private val ehH2: Boolean =
+        (banco.config as? ConfigBanco.Postgres)?.jdbcUrl?.startsWith("jdbc:h2:") == true
 
     /**
      * Retorna true se a tentativa é permitida (e a registra) ou false se a
@@ -235,62 +252,131 @@ class LimitadorRate(private val banco: Banco) {
             if (agora - ultimo >= 60_000 && ultimaVarreduraMs.compareAndSet(ultimo, agora)) {
                 expurgarExpirados(agora)
             }
-            banco.conexao.prepareStatement(
-                "SELECT contador, inicio_ms, janela_ms FROM limites_rate WHERE chave = ?"
-            ).use { stmt ->
-                stmt.setString(1, chave)
-                stmt.executeQuery().use { rs ->
-                    if (!rs.next()) {
-                        inserir(chave, agora, janelaMs)
-                        return true
+            val contador = incrementarAtomico(chave, agora, janelaMs)
+            return contador <= maxTentativas
+        }
+    }
+
+    /**
+     * Cria a chave com contador 1 ou, se ela já existe, incrementa
+     * (janela viva) / reinicia para 1 (janela expirada) — tudo num
+     * comando só, devolvendo o contador resultante.
+     */
+    private fun incrementarAtomico(chave: String, agora: Long, janelaMs: Long): Int {
+        if (ehH2) return incrementarH2(chave, agora, janelaMs)
+        val sql = """
+            INSERT INTO limites_rate (chave, contador, inicio_ms, janela_ms)
+            VALUES (?, 1, ?, ?)
+            ON CONFLICT (chave) DO UPDATE SET
+                contador = CASE
+                    WHEN ? - limites_rate.inicio_ms >= limites_rate.janela_ms THEN 1
+                    ELSE limites_rate.contador + 1 END,
+                inicio_ms = CASE
+                    WHEN ? - limites_rate.inicio_ms >= limites_rate.janela_ms THEN ?
+                    ELSE limites_rate.inicio_ms END,
+                janela_ms = CASE
+                    WHEN ? - limites_rate.inicio_ms >= limites_rate.janela_ms THEN ?
+                    ELSE limites_rate.janela_ms END
+            RETURNING contador
+        """.trimIndent()
+        // SQLite sob contenção entre processos pode devolver
+        // "database is locked" mesmo com busy_timeout; retry curto
+        // em vez de 500. No Postgres o upsert não precisa disto.
+        var ultimaFalha: Exception? = null
+        repeat(5) { tentativa ->
+            try {
+                banco.conexao.prepareStatement(sql).use { stmt ->
+                    stmt.setString(1, chave)
+                    stmt.setLong(2, agora)
+                    stmt.setLong(3, janelaMs)
+                    stmt.setLong(4, agora)
+                    stmt.setLong(5, agora)
+                    stmt.setLong(6, agora)
+                    stmt.setLong(7, agora)
+                    stmt.setLong(8, janelaMs)
+                    stmt.executeQuery().use { rs ->
+                        check(rs.next()) { "upsert do rate limit não devolveu contador" }
+                        return rs.getInt(1)
                     }
-                    val contador = rs.getInt("contador")
-                    val inicioMs = rs.getLong("inicio_ms")
-                    val janelaGuardada = rs.getLong("janela_ms")
-                    if (agora - inicioMs >= janelaGuardada) {
-                        atualizar(chave, 1, agora, janelaMs)
-                        return true
-                    }
-                    val novo = contador + 1
-                    atualizarContador(chave, novo)
-                    return novo <= maxTentativas
                 }
+            } catch (e: java.sql.SQLException) {
+                if (!ehBancoOcupado(e)) throw e
+                ultimaFalha = e
+                Thread.sleep(10L * (tentativa + 1))
             }
         }
+        throw ultimaFalha ?: IllegalStateException("rate limit indisponível")
     }
 
-    private fun inserir(chave: String, agora: Long, janelaMs: Long) {
+    /**
+     * Fallback do H2 (só testes): UPDATE atômico; se a chave não
+     * existe, INSERT; se outra instância inseriu no meio (violação
+     * de unicidade), volta para o UPDATE em vez de estourar.
+     */
+    private fun incrementarH2(chave: String, agora: Long, janelaMs: Long): Int {
+        repeat(5) {
+            val atualizados = banco.conexao.prepareStatement(
+                """
+                UPDATE limites_rate SET
+                    contador = CASE
+                        WHEN ? - inicio_ms >= janela_ms THEN 1
+                        ELSE contador + 1 END,
+                    inicio_ms = CASE
+                        WHEN ? - inicio_ms >= janela_ms THEN ?
+                        ELSE inicio_ms END,
+                    janela_ms = CASE
+                        WHEN ? - inicio_ms >= janela_ms THEN ?
+                        ELSE janela_ms END
+                WHERE chave = ?
+                """.trimIndent()
+            ).use { stmt ->
+                stmt.setLong(1, agora)
+                stmt.setLong(2, agora)
+                stmt.setLong(3, agora)
+                stmt.setLong(4, agora)
+                stmt.setLong(5, janelaMs)
+                stmt.setString(6, chave)
+                stmt.executeUpdate()
+            }
+            if (atualizados == 1) return lerContador(chave)
+            try {
+                banco.conexao.prepareStatement(
+                    "INSERT INTO limites_rate (chave, contador, inicio_ms, janela_ms) VALUES (?, 1, ?, ?)"
+                ).use { stmt ->
+                    stmt.setString(1, chave)
+                    stmt.setLong(2, agora)
+                    stmt.setLong(3, janelaMs)
+                    stmt.executeUpdate()
+                }
+                return 1
+            } catch (e: java.sql.SQLException) {
+                if (!ehViolacaoUnicidade(e)) throw e
+                // Outra instância criou a chave: o próximo giro
+                // incrementa pela via do UPDATE.
+            }
+        }
+        throw IllegalStateException("rate limit indisponível")
+    }
+
+    private fun lerContador(chave: String): Int =
         banco.conexao.prepareStatement(
-            "INSERT INTO limites_rate (chave, contador, inicio_ms, janela_ms) VALUES (?, 1, ?, ?)"
+            "SELECT contador FROM limites_rate WHERE chave = ?"
         ).use { stmt ->
             stmt.setString(1, chave)
-            stmt.setLong(2, agora)
-            stmt.setLong(3, janelaMs)
-            stmt.executeUpdate()
+            stmt.executeQuery().use { rs ->
+                check(rs.next()) { "contador do rate limit sumiu" }
+                rs.getInt(1)
+            }
         }
-    }
 
-    private fun atualizar(chave: String, contador: Int, inicioMs: Long, janelaMs: Long) {
-        banco.conexao.prepareStatement(
-            "UPDATE limites_rate SET contador = ?, inicio_ms = ?, janela_ms = ? WHERE chave = ?"
-        ).use { stmt ->
-            stmt.setInt(1, contador)
-            stmt.setLong(2, inicioMs)
-            stmt.setLong(3, janelaMs)
-            stmt.setString(4, chave)
-            stmt.executeUpdate()
-        }
-    }
+    private fun ehViolacaoUnicidade(e: java.sql.SQLException): Boolean =
+        e.sqlState == "23505" || e.errorCode == 19 ||
+            (e.message?.contains("unique", ignoreCase = true) == true)
 
-    private fun atualizarContador(chave: String, contador: Int) {
-        banco.conexao.prepareStatement(
-            "UPDATE limites_rate SET contador = ? WHERE chave = ?"
-        ).use { stmt ->
-            stmt.setInt(1, contador)
-            stmt.setString(2, chave)
-            stmt.executeUpdate()
-        }
-    }
+    private fun ehBancoOcupado(e: java.sql.SQLException): Boolean =
+        e.errorCode == 5 ||
+            (e.message?.contains("database is locked", ignoreCase = true) == true) ||
+            (e.message?.contains("busy", ignoreCase = true) == true)
 
     /** Remove as janelas cuja validade já passou. */
     fun expurgarExpirados(agoraMs: Long = System.currentTimeMillis()) {

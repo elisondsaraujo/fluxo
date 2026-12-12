@@ -62,22 +62,7 @@ class RepositorioAuth(private val banco: Banco) {
      * guardar "Ana@Exemplo.com" e "ana@exemplo.com" como contas diferentes. */
     private fun normalizarEmail(email: String): String = email.trim().lowercase()
 
-    private fun <T> tx(bloco: () -> T): T {
-        synchronized(banco.trava) {
-            val autoCommitAntes = conn.autoCommit
-            conn.autoCommit = false
-            try {
-                val resultado = bloco()
-                conn.commit()
-                return resultado
-            } catch (e: Exception) {
-                conn.rollback()
-                throw e
-            } finally {
-                conn.autoCommit = autoCommitAntes
-            }
-        }
-    }
+    private fun <T> tx(bloco: () -> T): T = banco.transacao(bloco)
 
     companion object {
         /**
@@ -747,15 +732,22 @@ class RepositorioAuth(private val banco: Banco) {
     // ------------------------------------------------------------------
 
     /**
-     * Quadros criados antes do login (sem dono) passam para a primeira
-     * conta que fizer login. Depois de adotados, `usuario_id` deixa de
-     * ser NULL e nenhuma outra conta os pega. Devolve quantos foram adotados.
+     * Quadros criados antes do login (sem dono) passam para o usuário
+     * SOMENTE quando ele é o único usuário do sistema — o cenário
+     * legado original (app single-user que ganhou login). Com dois ou
+     * mais usuários, um quadro órfão NÃO é entregue a quem logar
+     * primeiro: seria vazamento de dados de um dono desconhecido para
+     * uma conta qualquer. Órfãos com vários usuários ficam sem dono
+     * (invisíveis) até uma decisão manual. Devolve quantos adotou.
      */
     fun adotarOrfaos(usuarioId: Long): Int = tx {
         conn.prepareStatement(
-            "UPDATE quadros SET usuario_id = ? WHERE usuario_id IS NULL"
+            "UPDATE quadros SET usuario_id = ? WHERE usuario_id IS NULL " +
+                "AND (SELECT COUNT(*) FROM usuarios) = 1 " +
+                "AND EXISTS (SELECT 1 FROM usuarios WHERE id = ?)"
         ).use { stmt ->
             stmt.setLong(1, usuarioId)
+            stmt.setLong(2, usuarioId)
             stmt.executeUpdate()
         }
     }
@@ -790,6 +782,10 @@ class RepositorioAuth(private val banco: Banco) {
         // compartilhados com outros usuários atrás do mesmo IP.
         conn.prepareStatement("DELETE FROM limites_rate WHERE chave = ?").use { stmt ->
             stmt.setString(1, "escrita:usuario:$usuarioId")
+            stmt.executeUpdate()
+        }
+        conn.prepareStatement("DELETE FROM limites_rate WHERE chave = ?").use { stmt ->
+            stmt.setString(1, "senha-atual:usuario:$usuarioId")
             stmt.executeUpdate()
         }
         conn.prepareStatement(
