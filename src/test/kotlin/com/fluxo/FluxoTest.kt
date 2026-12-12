@@ -512,6 +512,19 @@ class FluxoTest {
                             "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
                             "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
                     )
+                    // Um BD v7 real já tem `subtarefas` (criada na
+                    // migração v3); `buscarCartao` conta subtarefas,
+                    // então a fixture precisa dela — a migração v8 só
+                    // adiciona colunas a `cartoes`, não cria a tabela.
+                    stmt.executeUpdate(
+                        "CREATE TABLE subtarefas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "cartao_id INTEGER NOT NULL REFERENCES cartoes(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, concluida INTEGER NOT NULL DEFAULT 0, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE INDEX idx_subtarefas_cartao ON subtarefas(cartao_id, posicao)"
+                    )
                     stmt.executeUpdate(
                         "INSERT INTO quadros (nome, cor, arquivado, created_at) VALUES ('Antigo', '#0079bf', 0, 1)"
                     )
@@ -1531,13 +1544,13 @@ class FluxoTest {
         val privacidade = File(base, "privacidade.html").readText()
         assertTrue(privacidade.contains("Política de Privacidade"))
         assertTrue(privacidade.contains("LGPD"))
-        assertTrue(privacidade.contains("elisonaraujo7777@gmail.com"))
+        assertTrue(privacidade.contains("fluxo.oficial.app@gmail.com"))
         assertTrue(privacidade.contains("Voltar ao Fluxo"))
         // Não há rota de exclusão de conta: a política manda pedir por e-mail.
         assertTrue(privacidade.contains("exclusão completa da conta"))
         val termos = File(base, "termos.html").readText()
         assertTrue(termos.contains("Termos de Serviço"))
-        assertTrue(termos.contains("elisonaraujo7777@gmail.com"))
+        assertTrue(termos.contains("fluxo.oficial.app@gmail.com"))
         assertTrue(termos.contains("Voltar ao Fluxo"))
         // Rodapé da tela de login com os dois links.
         val index = File(base, "index.html").readText()
