@@ -9,7 +9,7 @@ O projeto nasceu de uma engenharia do conceito de Kanban
 caso de um consultório médico — e foi reconstruído do zero como produto,
 não como exercício de aula.
 
-> **Login (v4):** o app exige conta — Google ou e-mail + senha com
+> **Login:** o app exige conta — Google ou e-mail + senha com
 > código de verificação. Todas as rotas `/api/*` (exceto `/health` e
 > `/api/auth/*`) exigem o cookie de sessão HttpOnly `fluxo_sessao` e
 > só enxergam os quadros da conta logada. Uma conta nova começa sem
@@ -24,7 +24,7 @@ não como exercício de aula.
 
 ### Demonstração pública (sem login)
 
-Na tela de login há o botão **“Ver demonstração — entrar sem login”**: ele abre um quadro Consultório Médico de exemplo direto no navegador, sem conta, sem código e sem nenhuma API. Os dados da demonstração ficam só no navegador do visitante (localStorage `fluxo-demo-v1`) e nada é enviado ao servidor — o backend não muda nem é chamado em demonstração.
+Na tela de login há o botão **“Ver demonstração”**: ele abre um quadro Consultório Médico de exemplo direto no navegador, sem conta, sem código e sem nenhuma API. Os dados da demonstração ficam só no navegador do visitante (localStorage `fluxo-demo-v1`) e nada é enviado ao servidor — o backend não muda nem é chamado em demonstração.
 
 ## Visão do produto
 
@@ -40,9 +40,7 @@ de produto e se preocupa com o pós-produção.
 
 ## Roadmap — as 5 fases
 
-Ordem combinada: terminar a demonstração primeiro; depois, Fase 1
-em branch separada, sem mexer na `main` funcional, com testes antes
-de qualquer merge.
+A demonstração existe e a Fase 1 foi concluída (frontend separado em `fluxo.css`/`fluxo.js`, CI, Docker e testes de regressão, primeira experiência guiada). As fases seguintes são o plano, nesta ordem:
 
 | Fase | Nome | Escopo |
 | --- | --- | --- |
@@ -56,12 +54,12 @@ de qualquer merge.
 
 | Área | Situação identificada | Evolução |
 | --- | --- | --- |
-| Frontend | HTML, CSS e JS concentrados em `index.html` | Separação por módulos (`fluxo.css`, `fluxo.js`) |
+| Frontend | HTML, CSS e JS concentrados em `index.html` | Separado em `index.html` + `fluxo.css` + `fluxo.js` (Fase 1, concluído) |
 | Backend | Kotlin + Ktor | Manter e fortalecer — sem reescrever nem trocar de linguagem |
 | Banco | SQLite / PostgreSQL | Melhorar consultas e escalabilidade |
 | Autenticação | Google e e-mail com código de 6 dígitos | MFA e gestão de dispositivos (Fase 3) |
-| Segurança | Headers, sessão HttpOnly e rate limit | Rate limit distribuído e auditoria (Fase 3) |
-| Testes | Unitários e E2E | CI/CD obrigatório, com bloqueio de deploy em falha |
+| Segurança | Headers, sessão HttpOnly e rate limit | Rate limit no banco desde o lote 2; auditoria (Fase 3) |
+| Testes | Unitários e E2E | CI no GitHub Actions, verde na `main` (ver “Testes”) |
 | Demonstração | Dados isolados no navegador, sem chamadas a `/api/*` | Experiência guiada e mais completa |
 | Compartilhamento | Apenas cópia de link | Compartilhamento real com permissões (Fase 4) |
 
@@ -172,10 +170,16 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   aleatório por código (10 min, máx. 5 tentativas, reenvio após 60 s,
   consumo atômico — o segundo uso paralelo do mesmo código falha).
   Bloqueio progressivo de login: 5/10/20 falhas → 5/15/60 min por
-  e-mail (DB-backed; o login com Google continua funcionando como
-  saída — o bloqueio por e-mail permite travar a conta alheia).
+  e-mail (DB-backed), com decaimento: o contador recomeça do zero
+  quando o bloqueio anterior já expirou ou quando não há falha há
+  60 min — falhas antigas não deixam a conta travável para sempre.
   Trocar a senha (painel Configurações) revoga todas as sessões;
-  "Encerrar outras sessões" revoga todas exceto a atual. Rate limit:
+  "Encerrar outras sessões" revoga todas exceto a atual. Excluir a
+  conta (botão em Configurações, `DELETE /api/auth/conta`): pede a
+  senha atual quando a conta tem senha (conta só-Google exclui só com
+  a confirmação) e apaga a conta e todos os dados dela — quadros,
+  cartões, subtarefas, comentários, anexos, sessões e códigos; a
+  sessão morre junto e o app volta ao login. Rate limit:
   10 tentativas por IP+e-mail em 15 min + agregado 200/IP/15 min nas
   rotas de auth (o callback do Google também é limitado) e 300/usuário
   + 200/IP em 15 min nas rotas de escrita (GETs não são limitados).
@@ -188,9 +192,11 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   e as rotas que precisam enviar retornam 502. O código de
   verificação nunca vai para o log.
 - **Quadros:** criar, renomear, duplicar, arquivar/restaurar, excluir,
-  trocar a cor de fundo (cores prontas ou personalizada com o seletor
-  de cor), listar. Quadros arquivados ficam fora do seletor e podem
-  ser restaurados ou excluídos definitivamente na visão Arquivados.
+  listar. A API aceita uma cor de fundo por quadro (`cor`, `#RRGGBB`,
+  na criação e na renomeação), mas a interface não tem mais seletor
+  de cor na barra do quadro. Quadros arquivados ficam fora do seletor
+  e podem ser restaurados ou excluídos definitivamente na visão
+  Arquivados.
 - **Colunas:** criar, renomear, excluir, reordenar (menu da coluna).
 - **Cartões:** criar, editar (título, descrição, prioridade, data
   limite), mover entre colunas e reordenar por arrastar e soltar, excluir.
@@ -220,7 +226,7 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   Configurações (tema claro/escuro persistido e perfil da sessão),
   navbar com busca global, sino de notificações e criação rápida,
   barra do quadro com seletor (a última opção, "＋ Novo quadro",
-  abre a criação), cores, Compartilhar (copiar link com
+  abre a criação), Compartilhar (copiar link com
   `?quadro=id`) e menu Mais (novo quadro, renomear, arquivar,
   duplicar, excluir). O botão "＋ Adicionar outra" cria uma lista.
   Colunas com contador circular de cartões e menu `⋯` (renomear,
@@ -233,13 +239,24 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   (de todos os quadros), com a contagem de não lidas; abrir o painel
   marca como lido. Clicar numa notificação abre o quadro e o cartão.
 - **Visualizações:** Kanban ou lista (mesmos dados; na lista, título,
-  prioridade e prazo), alternância no canto inferior direito, junto
-  com o botão de tela cheia.
-- **Interface:** fundo marmorizado laranja, painéis em vidro claro
+  prioridade e prazo), alternância na barra flutuante do canto
+  inferior direito.
+- **Interface:** fundo com foto de bolhas laranja/branco na tela de
+  login e na inicial (embutida no CSS), painéis em vidro claro
   (tema claro, padrão) ou vidro escuro (tema escuro), colunas com
   contador de cartões, cartões claros com etiquetas de prioridade
   (alta, média, baixa), estados vazios, toasts de confirmação/erro
   com fechamento manual, responsiva (sidebar recolhível no celular).
+  As páginas legais (Privacidade/Termos) têm fundo branco com texto
+  preto.
+- **PWA (app instalável):** `manifest.json` ("Fluxo — Quadro Kanban",
+  `display: standalone`, cor do tema `#f59e0b`), ícones `icon-192.png` /
+  `icon-512.png` (e `icon-maskable-512.png`) gerados da logo, e `sw.js`
+  (service worker só-rede, sem cache — nenhuma resposta da API é
+  cacheada). No Android/Chrome o navegador oferece "Instalar
+  aplicativo"; no iOS, Compartilhar → "Adicionar à Tela de Início"
+  (com `apple-touch-icon` e abertura em tela cheia). Sem offline: o
+  app instalado precisa de rede.
 
 ### Animações — 19 princípios (branch `animacoes-19-principios`)
 
@@ -367,7 +384,7 @@ docker run -p 8080:8080 -e DATABASE_URL=postgres://usuario:senha@host:5432/neond
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
 | `DATABASE_URL` | — | URL do Postgres (`postgres://...`, formato do Neon). Quando definida, manda sobre o SQLite. Obrigatória na Vercel. |
-| `PORT` | `8080` | Porta do servidor (a Vercel injeta `PORT`, padrão 80) |
+| `PORT` | `8080` | Porta do servidor (a Vercel injeta `PORT`). |
 | `DB_PATH` | `fluxo.db` | Caminho do banco SQLite (só quando não há `DATABASE_URL`) |
 | `APP_BASE_URL` | — | URL pública do app (ex.: `https://fluxo-elisonaraujos-projects.vercel.app`). Obrigatória só quando o Google está configurado (fail-fast no boot sem ela, para o redirect do OAuth sair certo); sem Google, é opcional. Local: `http://localhost:8080` (o callback local usa essa URL). |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Credenciais OAuth do Google Cloud (console.cloud.google.com/apis/credentials). Sem elas, o login com Google fica desabilitado (501). Redirect URI: `<APP_BASE_URL>/api/auth/google/callback`. |
@@ -411,8 +428,9 @@ app como Function. O servidor escuta em `$PORT` e o banco é o Neon
    e-mail) — e `APP_BASE_URL` com a URL pública do app. Sem essas
    variáveis, o login com Google fica desabilitado e o e-mail não
    envia código (o app sobe normalmente, só com o login limitado).
-5. **Deploy** e abrir `https://<projeto>.vercel.app/health` — tem
-   que responder `{"status":"ok"}`.
+5. **Deploy** e abrir `https://fluxo-elisonaraujos-projects.vercel.app/health`
+   (ou `https://fluxo-wheat-two.vercel.app/health`) — tem que
+   responder `{"status":"ok"}`.
 
 ### Limites do plano gratuito (Hobby, verificado em 2026-12-06)
 
@@ -427,8 +445,9 @@ app como Function. O servidor escuta em `$PORT` e o banco é o Neon
 ## API
 
 Base: `http://localhost:8080/api`. Todas as respostas são JSON.
-Erros devolvem `{"erro": "..."}` com 400 (entrada inválida) ou 404
-(recurso não encontrado). **Todas as rotas `/api/*`, exceto
+Erros devolvem `{"erro": "..."}` com 400 (entrada inválida), 401
+(sem sessão), 403 (origem não permitida), 404 (recurso não
+encontrado), 413 (anexo grande demais) ou 429 (rate limit). **Todas as rotas `/api/*`, exceto
 `/health` e `/api/auth/*`, exigem o cookie de sessão HttpOnly
 `fluxo_sessao`** (o header `Authorization: Bearer` não é mais
 aceito) e só enxergam os dados da conta logada — sem cookie, 401;
@@ -447,6 +466,7 @@ com `Origin` de outro site dão 403 (CSRF).
 | `POST` | `/api/auth/logout` | Revoga a sessão atual e limpa o cookie |
 | `POST` | `/api/auth/trocar-senha` | `{senhaAtual, novaSenha}` — exige a senha atual; revoga TODAS as sessões, inclusive a atual (o frontend volta ao login). Contas Google (sem senha) → 400. |
 | `POST` | `/api/auth/revogar-todas` | Revoga todas as sessões exceto a atual ("encerrar outras sessões"). |
+| `DELETE` | `/api/auth/conta` | Exclui a conta logada e todos os dados dela: `{senhaAtual?}` — exige a senha atual quando a conta tem senha (errada ou ausente → 400); conta só-Google exclui só com a confirmação. Revoga a sessão e limpa o cookie. |
 | `GET` | `/api/auth/eu` | `{id, email, nome, provider, emailVerificado}` da sessão |
 | `POST` | `/api/auth/esqueci-senha` | `{email}` — sempre 200 genérico (não revela se a conta existe) |
 | `POST` | `/api/auth/redefinir-senha` | `{email, codigo, novaSenha}` — reusa `codigos_verificacao` (um código por e-mail: redefinir invalida o código de cadastro e vice-versa) e marca o e-mail como verificado; revoga todas as sessões |
@@ -504,25 +524,35 @@ fluxo/
 ├── settings.gradle.kts
 ├── Dockerfile                  # deploy (Vercel, Container preset)
 ├── src/main/kotlin/com/fluxo/
+│   ├── Anexos.kt               # tipo por magic bytes, limites, download
 │   ├── Application.kt          # main + configuração do Ktor
-│   ├── Autenticacao.kt         # senhas (PBKDF2), tokens, códigos, e-mail (MX), rate limit
+│   ├── Autenticacao.kt         # senhas (PBKDF2), tokens, códigos, e-mail (MX), rate limit no banco
+│   ├── CabecalhosSeguranca.kt  # headers de segurança e CSP
 │   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações v1–v8
 │   ├── EmailFluxo.kt           # envio de códigos via Resend
 │   ├── GoogleOAuth.kt          # OAuth2 do Google (code flow + userinfo)
 │   ├── HttpFluxo.kt            # cliente HTTP (token do Google, Resend)
 │   ├── Modelos.kt              # DTOs, modelos de quadro, validação
 │   ├── Repositorio.kt          # CRUD de quadros, colunas e cartões
-│   ├── RepositorioAuth.kt      # usuários, sessões, códigos, adoção de órfãos
+│   ├── RepositorioAuth.kt      # usuários, sessões, códigos, adoção de órfãos, excluir conta
 │   ├── Rotas.kt                # API REST (com guarda de auth por rota)
 │   └── RotasAuth.kt            # rotas /api/auth/*
 ├── src/main/resources/static/
 │   ├── index.html              # estrutura do frontend
 │   ├── fluxo.css               # estilos (Fase 1: separado do index.html)
-│   └── fluxo.js                # frontend (Fase 1: separado do index.html)
+│   ├── fluxo.js                # frontend (Fase 1: separado do index.html)
+│   ├── manifest.json           # PWA (nome, display standalone, ícones)
+│   ├── sw.js                   # PWA (service worker só-rede, sem cache)
+│   ├── icon-192.png            # PWA (ícone 192x192, da logo)
+│   ├── icon-512.png            # PWA (ícone 512x512, da logo)
+│   ├── icon-maskable-512.png   # PWA (ícone maskable 512x512)
+│   ├── privacidade.html        # Política de Privacidade (/privacidade)
+│   ├── termos.html             # Termos de Serviço (/termos)
+│   └── googlea68731363b5e2388.html  # verificação do Google Search Console
 └── src/test/kotlin/com/fluxo/
-    ├── FluxoTest.kt            # testes JUnit 5, SQLite (estado do cartão v8, migrações, arquivamento)
+    ├── FluxoTest.kt            # testes JUnit 5, SQLite (migrações v1–v8, estado do cartão v8, arquivamento, PWA, páginas legais)
     ├── FluxoPostgresTest.kt    # testes no dialeto Postgres via H2
-    └── SegurancaTest.kt        # testes de segurança (auth, rate limit, headers)
+    └── SegurancaTest.kt        # testes de segurança (auth, rate limit, headers, bloqueio com decaimento, excluir conta)
 ```
 
 ## Testes
@@ -540,26 +570,9 @@ com `node --check` e o `Dockerfile` com `docker build`), e
 **localmente**, com `gradle test` na máquina. Sem o CI verde, nenhum
 deploy é considerado validado.
 
-Verificação local feita aqui: **105/105 testes** (SQLite + Postgres via
-H2 em modo PostgreSQL), **e2e 176/176** no SQLite (servidor no ar, auth
-completa com código carimbado no banco de teste, isolamento por
-usuário, tarefas com subtarefas/comentários/anexos, arquivamento e
-duplicação, persistência após reiniciar, páginas legais públicas,
-headers de segurança, bloqueio progressivo de login, trocar-senha e
-revogar-todas, consumo atômico do código, rate limit de escrita e do
-callback, anexos por magic bytes) + **e2e 43/43** no caminho
-Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo
-PostgreSQL) + **teste de frontend 32/32** em jsdom (páginas legais e
-rodapé do login com os links, tema, app escondido e a UI de trocar
-senha/encerrar outras sessões — `~/workspace/fluxo-scripts/fluxo-domtest/`).
+Verificação local feita aqui (2026-12-11, sobre a `main` em `c38688bb`): **suíte 129/129** (SQLite + Postgres via H2 em modo PostgreSQL — migrações v1–v8, auth, rate limit no banco, bloqueio progressivo com decaimento, excluir conta, PWA, páginas legais), **e2e 194/194** no SQLite (servidor no ar, auth completa com código carimbado no banco de teste, isolamento por usuário, tarefas com subtarefas/comentários/anexos, arquivamento e duplicação, persistência após reiniciar, páginas legais públicas, headers de segurança, bloqueio progressivo de login, trocar-senha e revogar-todas, consumo atômico do código, rate limit de escrita e do callback, anexos por magic bytes) + **e2e 55/55** no caminho Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL) + **teste de frontend 137/137** em jsdom (layout, tema, páginas legais, login e Configurações — `~/workspace/fluxo-scripts/fluxo-domtest/`). O CI está verde na `main` (verificado em 2026-12-11: runs em `c38688bb`, `f330607` e `207caece`, todos `success`).
 
-> Não verificado localmente: o fluxo real do Google e do Resend (sem
-> credenciais nesta VM), a conexão real com o Neon (o caminho
-> Postgres foi validado contra o H2 em modo PostgreSQL — o carimbo
-> do código no e2e Postgres para o servidor e volta a subir, porque
-> o AUTO_SERVER do H2 não aceita conexão TCP nesta VM) e o deploy
-> real na Vercel (sem Docker nesta VM). Rodar o `gradle test` na
-> máquina/CI antes do merge.
+> Não verificado localmente: o fluxo real do Google e do Resend (sem credenciais nesta VM) e a conexão real com o Neon (o caminho Postgres foi validado contra o H2 em modo PostgreSQL). O deploy na Vercel é verificado a cada envio (`/health` e as páginas nos dois domínios). Nesta VM o `gradle test` não roda direto (o sandbox bloqueia TCP entre processos JVM); a verificação local usa `kotlinc` + JUnit Console. Rodar o `gradle test` na máquina/CI antes do merge.
 
 ## Próximos passos (v2)
 
@@ -578,12 +591,9 @@ Auditoria de 2026-12-07 (branch `muse-fluxo-seguranca-2026-12-07`):
   `Secure` só em HTTPS, 7 dias); o corpo da resposta não traz mais o
   token, o `Authorization: Bearer` não é aceito e as escritas exigem
   `Origin` própria (CSRF).
-- **Paginação/N+1** — débito conhecido, não corrigido.
-- **Rate limit distribuído** — o `RateLimit` é em memória: zera no
-  restart e não vale entre instâncias (na Vercel, cada container tem
-  o seu). Migrar para Redis/Postgres quando o volume justificar.
-- **pgjdbc 42.7.15** — o bump desta rodada foi para 42.7.12 (corrige
-  CVE-2025-49146, CVE-2026-42198 e CVE-2026-54291); a 42.7.15 corrige
-  mais CVEs (CVE-2026-134841–134848, CVE-2026-107313, CVE-2026-107315)
-  e pode ser o próximo bump.
-- **Ktor 3.6.2** — sem urgência; a versão 3.6.1 continua.
+- **Paginação/N+1** — feito no lote 2 (2026-12-07): listagens
+  paginadas (padrão 100, teto 200, `X-Total-Count`) e fim do N+1
+  colunas→cartões.
+- **Rate limit no banco** — feito no lote 2 (2026-12-07): limites em
+  `limites_rate`, persistem entre restarts e valem entre instâncias
+  (mesmo banco Postgres na Vercel).
