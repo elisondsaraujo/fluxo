@@ -2876,6 +2876,11 @@ async function copiarLink() {
 
 async function abrirModalConfig() {
   if (modoDemonstracao) { toast("As configurações da conta não estão disponíveis na demonstração.", true); return; }
+  // A senha de confirmação só existe para conta de e-mail+senha;
+  // conta só-Google não tem senha — o campo some.
+  const temSenhaExcluir = usuarioAtual && usuarioAtual.provider === "email";
+  $("#senha-excluir-conta").hidden = !temSenhaExcluir;
+  $("#senha-excluir-conta").value = "";
   try {
     const ativos = await api("/api/quadros");
     const arquivados = await api("/api/quadros/arquivados");
@@ -2919,6 +2924,27 @@ async function revogarOutrasSessoes() {
     const res = await api("/api/auth/revogar-todas", "POST", {});
     toast(res.mensagem || "Outras sessões encerradas.");
   } catch (e) { toast(e.message || "Não foi possível encerrar as outras sessões.", true); }
+}
+
+/* Excluir a conta e todos os dados dela (DELETE /api/auth/conta).
+   Dois passos: a senha atual (só para conta de e-mail+senha) e o
+   diálogo de confirmação. Depois da exclusão a sessão morreu — volta
+   para a tela de login. */
+async function excluirConta() {
+  const temSenha = usuarioAtual && usuarioAtual.provider === "email";
+  const senhaAtual = temSenha ? $("#senha-excluir-conta").value : "";
+  if (temSenha && !senhaAtual) { toast("Informe a senha atual para excluir a conta.", true); return; }
+  if (!confirm("Excluir a sua conta definitivamente? Todos os seus quadros, listas, cartões, subtarefas, comentários e anexos serão apagados e não há como recuperar.")) return;
+  try {
+    await api("/api/auth/conta", "DELETE", temSenha ? { senhaAtual } : {});
+    $("#senha-excluir-conta").value = "";
+    fecharModalConfig();
+    toast("Conta excluída.");
+    // A conta e a sessão morreram: volta para a tela de login.
+    usuarioAtual = null;
+    quadro = null; quadros = [];
+    mostrarLogin();
+  } catch (e) { toast(e.message || "Não foi possível excluir a conta.", true); }
 }
 
 /* ------------------------- Eventos globais ------------------------- */
@@ -2988,6 +3014,7 @@ $("#btn-esquecer-quadro").addEventListener("click", () => {
 $("#btn-trocar-senha").addEventListener("click", trocarSenha);
 $("#senha-nova").addEventListener("keydown", (ev) => { if (ev.key === "Enter") trocarSenha(); });
 $("#btn-revogar-outras").addEventListener("click", revogarOutrasSessoes);
+$("#btn-excluir-conta").addEventListener("click", excluirConta);
 $("#btn-tema-claro").addEventListener("click", () => aplicarTema("claro"));
 $("#btn-tema-escuro").addEventListener("click", () => aplicarTema("escuro"));
 $("#btn-tema-claro-modal").addEventListener("click", () => aplicarTema("claro"));

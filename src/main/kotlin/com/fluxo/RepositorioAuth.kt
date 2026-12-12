@@ -759,4 +759,59 @@ class RepositorioAuth(private val banco: Banco) {
             stmt.executeUpdate()
         }
     }
+
+    // ------------------------------------------------------------------
+    // Exclusão da conta
+    // ------------------------------------------------------------------
+
+    /**
+     * Apaga a conta e TODOS os dados dela, numa só transação: usuário,
+     * sessões, códigos de verificação, tentativas de login, baldes de
+     * rate limit ligados ao usuário/e-mail e quadros (colunas, cartões,
+     * subtarefas, comentários e anexos somem em cascata pela FK).
+     * Quadros órfãos (`usuario_id` NULL) NÃO são apagados — não são
+     * da conta. Nada de outro usuário é tocado: cada DELETE filtra
+     * pelo id/e-mail desta conta. False quando a conta não existe.
+     */
+    fun excluirConta(usuarioId: Long): Boolean = tx {
+        val usuario = buscarUsuarioPorId(usuarioId) ?: return@tx false
+        val email = normalizarEmail(usuario.email)
+        conn.prepareStatement("DELETE FROM codigos_verificacao WHERE email = ?").use { stmt ->
+            stmt.setString(1, email)
+            stmt.executeUpdate()
+        }
+        conn.prepareStatement("DELETE FROM tentativas_login WHERE email_hash = ?").use { stmt ->
+            stmt.setString(1, hashEmailLogin(email))
+            stmt.executeUpdate()
+        }
+        // Baldes de rate limit da conta: por usuário ("escrita:usuario:<id>")
+        // e por e-mail ("auth:ip-email:<ip>:<email>"). Os baldes por IP
+        // ("auth:ip:<ip>", "escrita:ip:<ip>") NÃO são apagados — são
+        // compartilhados com outros usuários atrás do mesmo IP.
+        conn.prepareStatement("DELETE FROM limites_rate WHERE chave = ?").use { stmt ->
+            stmt.setString(1, "escrita:usuario:$usuarioId")
+            stmt.executeUpdate()
+        }
+        conn.prepareStatement(
+            "DELETE FROM limites_rate WHERE chave LIKE ? ESCAPE '\\'"
+        ).use { stmt ->
+            stmt.setString(1, "auth:ip-email:%:" + email.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"))
+            stmt.executeUpdate()
+        }
+        // Quadros do usuário (sem FK para usuarios: apagar explícito);
+        // colunas, cartões, subtarefas, comentários e anexos caem em
+        // cascata (FK ON DELETE CASCADE, com foreign_keys = ON).
+        conn.prepareStatement("DELETE FROM quadros WHERE usuario_id = ?").use { stmt ->
+            stmt.setLong(1, usuarioId)
+            stmt.executeUpdate()
+        }
+        conn.prepareStatement("DELETE FROM sessoes WHERE usuario_id = ?").use { stmt ->
+            stmt.setLong(1, usuarioId)
+            stmt.executeUpdate()
+        }
+        conn.prepareStatement("DELETE FROM usuarios WHERE id = ?").use { stmt ->
+            stmt.setLong(1, usuarioId)
+            stmt.executeUpdate() > 0
+        }
+    }
 }

@@ -633,4 +633,78 @@ class SegurancaTest {
         // O hash padrão (600 mil) continua validando.
         assertTrue(Senhas.verificar("senha-boa-123", Senhas.hash("senha-boa-123")))
     }
+
+    // ------------------------- 15. Excluir conta -------------------------
+
+    /** Contagem direta no banco, para as tabelas sem lookup público. */
+    private fun contar(sql: String): Int = banco.conexao.createStatement().use { stmt ->
+        stmt.executeQuery(sql).use { rs -> rs.next(); rs.getInt(1) }
+    }
+
+    @Test
+    fun `excluirConta apaga todos os dados do usuario`() {
+        val idA = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val token = repoAuth.criarSessao(idA)
+        repoAuth.salvarCodigo("a@exemplo.com")
+        repeat(2) { repoAuth.registrarFalhaLogin("a@exemplo.com") }
+        val limitador = LimitadorRate(banco)
+        assertTrue(limitador.tentar("escrita:usuario:$idA", 300, 15 * 60 * 1000))
+        assertTrue(limitador.tentar("auth:ip-email:1.2.3.4:a@exemplo.com", 10, 15 * 60 * 1000))
+        val ids = hierarquiaDeTeste(idA)
+        // Sanidade: tudo existe antes da exclusão.
+        assertNotNull(repoAuth.buscarUsuarioPorId(idA))
+        assertNotNull(repoAuth.buscarSessao(token))
+        assertNotNull(repoAuth.buscarCodigo("a@exemplo.com"))
+        assertNotNull(repoAuth.buscarTentativaLogin("a@exemplo.com"))
+        assertNotNull(repo.buscarQuadroPara(ids["quadro"]!!, idA))
+        assertTrue(repoAuth.excluirConta(idA))
+        // Tudo sumiu: conta, sessão, código, bloqueio, quadros (e os
+        // filhos em cascata) e os baldes de rate limit da conta.
+        assertNull(repoAuth.buscarUsuarioPorId(idA))
+        assertNull(repoAuth.buscarUsuarioPorEmail("a@exemplo.com"))
+        assertNull(repoAuth.buscarSessao(token))
+        assertNull(repoAuth.buscarCodigo("a@exemplo.com"))
+        assertNull(repoAuth.buscarTentativaLogin("a@exemplo.com"))
+        assertNull(repo.buscarQuadroPara(ids["quadro"]!!, idA))
+        assertNull(repo.buscarCartao(ids["cartao"]!!))
+        assertEquals(0, contar("SELECT COUNT(*) FROM subtarefas"))
+        assertEquals(0, contar("SELECT COUNT(*) FROM comentarios"))
+        assertEquals(0, contar("SELECT COUNT(*) FROM anexos"))
+        assertEquals(0, contar("SELECT COUNT(*) FROM limites_rate"))
+    }
+
+    @Test
+    fun `excluirConta nao apaga dados de outro usuario`() {
+        val idA = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val tokenA = repoAuth.criarSessao(idA)
+        hierarquiaDeTeste(idA)
+        val idB = repoAuth.criarUsuarioEmail("b@exemplo.com", Senhas.hash("senha-boa-456"))!!
+        val tokenB = repoAuth.criarSessao(idB)
+        val idsB = hierarquiaDeTeste(idB)
+        assertTrue(repoAuth.excluirConta(idA))
+        assertNull(repoAuth.buscarUsuarioPorId(idA))
+        assertNull(repoAuth.buscarSessao(tokenA))
+        // B intacto: conta, sessão, quadro, cartão e filhos.
+        assertNotNull(repoAuth.buscarUsuarioPorId(idB))
+        assertNotNull(repoAuth.buscarSessao(tokenB))
+        assertNotNull(repo.buscarQuadroPara(idsB["quadro"]!!, idB))
+        assertNotNull(repo.buscarCartao(idsB["cartao"]!!))
+        assertEquals(1, contar("SELECT COUNT(*) FROM subtarefas"))
+        assertEquals(1, contar("SELECT COUNT(*) FROM comentarios"))
+        assertEquals(1, contar("SELECT COUNT(*) FROM anexos"))
+    }
+
+    @Test
+    fun `sessao morre com a conta excluida`() {
+        val id = repoAuth.criarUsuarioEmail("a@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val token = repoAuth.criarSessao(id)
+        assertNotNull(repoAuth.buscarSessao(token))
+        assertTrue(repoAuth.excluirConta(id))
+        assertNull(repoAuth.buscarSessao(token))
+    }
+
+    @Test
+    fun `excluirConta de usuario inexistente devolve false`() {
+        assertFalse(repoAuth.excluirConta(999999))
+    }
 }

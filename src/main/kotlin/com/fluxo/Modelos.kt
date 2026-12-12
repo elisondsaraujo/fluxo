@@ -201,6 +201,14 @@ data class RedefinirSenhaRequest(val email: String, val codigo: String, val nova
 @Serializable
 data class TrocarSenhaRequest(val senhaAtual: String, val novaSenha: String)
 
+/**
+ * Exclusão da conta (DELETE /api/auth/conta): a senha atual só é
+ * exigida quando a conta tem senha (provider `email`); conta só-Google
+ * (sem senha) exclui só com a confirmação no frontend.
+ */
+@Serializable
+data class ExcluirContaRequest(val senhaAtual: String? = null)
+
 @Serializable
 data class AuthConfig(val google: Boolean, val email: Boolean)
 

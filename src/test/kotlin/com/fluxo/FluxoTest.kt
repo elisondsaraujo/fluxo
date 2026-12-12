@@ -1546,8 +1546,8 @@ class FluxoTest {
         assertTrue(privacidade.contains("LGPD"))
         assertTrue(privacidade.contains("fluxo.oficial.app@gmail.com"))
         assertTrue(privacidade.contains("Voltar ao Fluxo"))
-        // Não há rota de exclusão de conta: a política manda pedir por e-mail.
-        assertTrue(privacidade.contains("exclusão completa da conta"))
+        // A política descreve a exclusão pelo botão em Configurações.
+        assertTrue(privacidade.contains("Excluir conta"))
         val termos = File(base, "termos.html").readText()
         assertTrue(termos.contains("Termos de Serviço"))
         assertTrue(termos.contains("fluxo.oficial.app@gmail.com"))

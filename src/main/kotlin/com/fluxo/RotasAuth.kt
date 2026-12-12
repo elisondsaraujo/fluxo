@@ -637,6 +637,49 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
             }
 
             /**
+             * Exclui a conta logada e TODOS os dados dela (ver
+             * [RepositorioAuth.excluirConta]). Exige a senha atual
+             * quando a conta tem senha — quem roubou só o token não
+             * apaga a conta; conta só-Google (sem senha) exclui só com
+             * a confirmação do frontend. Senha errada é 400, não 401:
+             * o api() do frontend trata qualquer 401 como sessão
+             * expirada e deslogaria o usuário — aqui a sessão está
+             * válida, só a senha está errada (mesma regra do
+             * /trocar-senha). A sessão morre junto com a conta e o
+             * cookie vai expirado na resposta.
+             */
+            delete("/conta") {
+                val usuarioId = call.exigirAuth(repoAuth) ?: return@delete
+                val req = try {
+                    call.receive<ExcluirContaRequest>()
+                } catch (_: SerializationException) {
+                    return@delete call.respond(
+                        HttpStatusCode.BadRequest, ErroResposta("corpo inválido")
+                    )
+                }
+                val usuario = repoAuth.buscarUsuarioPorId(usuarioId)
+                    ?: return@delete call.respond(
+                        HttpStatusCode.Unauthorized, ErroResposta("Faça login para continuar.")
+                    )
+                val hash = usuario.senhaHash
+                if (hash != null) {
+                    if (req.senhaAtual.isNullOrBlank() ||
+                        !verificarSenhaEmIO(req.senhaAtual, hash)
+                    ) {
+                        return@delete call.respond(
+                            HttpStatusCode.BadRequest, ErroResposta("Senha atual incorreta.")
+                        )
+                    }
+                }
+                repoAuth.excluirConta(usuarioId)
+                call.limparCookieSessao()
+                call.respond(
+                    HttpStatusCode.OK,
+                    MensagemResposta(ok = true, mensagem = "Conta excluída.")
+                )
+            }
+
+            /**
              * Revoga todas as sessões do usuário EXCETO a atual (a que
              * chamou a rota): "encerrar outras sessões" do painel de
              * configurações. Devolve quantas foram revogadas.

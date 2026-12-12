@@ -906,6 +906,9 @@ html[data-theme="claro"] .menu button.notif .tag-atrasado { color: #bf2600; }
 .config-linha { display: flex; justify-content: space-between; border-bottom: 1px solid var(--campo-borda); }
 .config-bloco { border-bottom: 1px solid var(--campo-borda); }
 .config-bloco .rotulo { font-weight: 600; }
+/* Zona perigosa (Excluir conta): título em vermelho, como o botão. */
+.config-perigo .rotulo { color: #ff8a75; }
+html[data-theme="claro"] .config-perigo .rotulo { color: #bf2600; }
 .config-bloco .descricao { color: var(--color-text-secondary); margin-top: 2px; }
 .config-bloco input[type="password"] {
   width: 100%;
