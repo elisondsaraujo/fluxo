@@ -57,6 +57,7 @@
           </button>
           <p class="login-demo-nota">Sem conta. Os dados ficam neste navegador</p>
         </div>
+        <p class="login-consentimento-nota">Ao continuar com Google ou criar uma conta, você concorda com os <a href="/termos" target="_blank" rel="noopener">Termos de Serviço</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</p>
       </div>
 
       <div class="login-formulario" id="login-formulario-email" hidden>
@@ -82,6 +83,10 @@
       <input type="email" id="cadastro-email" autocomplete="email" placeholder="voce@exemplo.com">
       <label for="cadastro-senha">Senha</label>
       <input type="password" id="cadastro-senha" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+      <label class="login-consentimento" for="cadastro-aceite">
+        <input type="checkbox" id="cadastro-aceite">
+        <span>Li e aceito os <a href="/termos" target="_blank" rel="noopener">Termos de Serviço</a> e a <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a></span>
+      </label>
       <button class="btn btn-primario login-enviar" id="btn-criar-conta" type="button">Criar conta</button>
       <button type="button" class="login-voltar" id="btn-voltar-login-1">← Voltar</button>
     </section>
@@ -119,7 +124,7 @@
     </section>
 
     <div class="login-erro" id="login-erro" role="alert"></div>
-    <p class="login-rodape"><a href="/privacidade">Privacidade</a><span aria-hidden="true">·</span><a href="/termos">Termos</a></p>
+    <p class="login-rodape"><a href="/privacidade">Privacidade</a><span aria-hidden="true">·</span><a href="/termos">Termos</a><span aria-hidden="true">·</span><a href="/privacidade#cookies">Cookies</a></p>
   </main>
 </div>
 <div class="fundo-sidebar" id="fundo-sidebar"></div>
@@ -211,8 +216,8 @@
     <h2>Criar quadro</h2>
     <label for="novo-nome">Nome do quadro</label>
     <input type="text" id="novo-nome" maxlength="100" placeholder="Ex.: Lançamento do produto">
-    <label>Modelo</label>
-    <div class="modelo-opcoes" id="modelo-opcoes">
+    <label id="rotulo-modelo">Modelo</label>
+    <div class="modelo-opcoes" id="modelo-opcoes" role="group" aria-labelledby="rotulo-modelo">
       <button type="button" class="modelo-opcao selecionado" data-modelo="branco">
         <strong>Quadro em branco</strong>
         <span>Comece do zero com as colunas clássicas.</span>
@@ -224,8 +229,8 @@
         <span class="mini-colunas"><i>Agendado</i><i>Triagem</i><i>Em consulta</i><i>Concluído</i><i>Cancelado</i></span>
       </button>
     </div>
-    <label>Cor de fundo</label>
-    <div class="cores-modal" id="cores-novo-quadro"></div>
+    <label id="rotulo-cor-quadro">Cor de fundo</label>
+    <div class="cores-modal" id="cores-novo-quadro" role="group" aria-labelledby="rotulo-cor-quadro"></div>
     <div class="modal-acoes">
       <button class="btn btn-neutro" id="btn-cancelar-novo-quadro" type="button">Cancelar</button>
       <button class="btn btn-primario" id="btn-criar-quadro" type="button">Criar quadro</button>
@@ -273,8 +278,8 @@
     <div class="detalhe-secao">
       <h3>Anexos</h3>
       <div id="lista-anexos"></div>
+      <input type="file" id="campo-anexo" class="campo-anexo-oculto">
       <label class="btn btn-neutro" for="campo-anexo">+ Anexar arquivo</label>
-      <input type="file" id="campo-anexo" hidden>
       <p class="detalhe-dica">Máx. 5 MB por arquivo, até 10 por cartão. Os arquivos ficam guardados no banco do Fluxo.</p>
     </div>
     <div class="modal-acoes">
@@ -345,8 +350,8 @@
     <div class="config-bloco">
       <div class="rotulo">Senha</div>
       <div class="descricao">Trocar a senha encerra todas as sessões, inclusive esta — você precisará entrar de novo.</div>
-      <input type="password" id="senha-atual" placeholder="Senha atual" autocomplete="current-password" minlength="8" maxlength="128">
-      <input type="password" id="senha-nova" placeholder="Senha nova (mínimo 8 caracteres)" autocomplete="new-password" minlength="8" maxlength="128">
+      <input type="password" id="senha-atual" placeholder="Senha atual" aria-label="Senha atual" autocomplete="current-password" minlength="8" maxlength="128">
+      <input type="password" id="senha-nova" placeholder="Senha nova (mínimo 8 caracteres)" aria-label="Senha nova" autocomplete="new-password" minlength="8" maxlength="128">
       <div style="margin-top: 8px; text-align: right;"><button class="btn btn-neutro" id="btn-trocar-senha" type="button">Trocar senha</button></div>
     </div>
     <div class="config-linha">
@@ -359,7 +364,7 @@
     <div class="config-bloco config-perigo">
       <div class="rotulo">Excluir conta</div>
       <div class="descricao">Apaga a sua conta e todos os seus dados — quadros, listas, cartões, subtarefas, comentários e anexos. Não tem volta.</div>
-      <input type="password" id="senha-excluir-conta" placeholder="Senha atual (para confirmar)" autocomplete="current-password" minlength="8" maxlength="128" hidden>
+      <input type="password" id="senha-excluir-conta" placeholder="Senha atual (para confirmar)" aria-label="Senha atual para confirmar a exclusão da conta" autocomplete="current-password" minlength="8" maxlength="128" hidden>
       <div style="margin-top: 8px; text-align: right;"><button class="btn btn-perigo" id="btn-excluir-conta" type="button">Excluir conta</button></div>
     </div>
     <div class="modal-acoes">
@@ -368,7 +373,11 @@
   </div>
 </div>
 
-<div class="toasts" id="toasts"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="aviso-cookies" id="aviso-cookies" role="region" aria-label="Aviso de cookies" hidden>
+  <p>O Fluxo usa apenas cookies e armazenamento essenciais para funcionar — sessão de login e suas preferências neste navegador. Sem rastreamento e sem publicidade. <a href="/privacidade#cookies">Saiba mais</a></p>
+  <button class="btn btn-primario" id="btn-aceitar-cookies" type="button">Entendi</button>
+</div>
 <script src="/fluxo.js" defer></script>
 </body>
 </html>

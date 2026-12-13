@@ -181,7 +181,16 @@ data class CriarComentarioRequest(val texto: String)
 // ---------------------------------------------------------------------------
 
 @Serializable
-data class RegistrarRequest(val email: String, val senha: String, val nome: String? = null)
+data class RegistrarRequest(
+    val email: String,
+    val senha: String,
+    val nome: String? = null,
+    // Consentimento explícito do cadastro (checkbox obrigatório na
+    // tela de criar conta): sem aceite dos Termos e da Política de
+    // Privacidade o servidor recusa antes de qualquer consulta à
+    // conta, então a recusa não vaza existência de cadastro.
+    val aceiteTermos: Boolean = false
+)
 
 @Serializable
 data class VerificarRequest(val email: String, val codigo: String)

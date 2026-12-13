@@ -39,13 +39,13 @@ class SegurancaTest {
     // ------------------------- 1. Headers de segurança -------------------------
 
     @Test
-    fun `csp tem todas as diretivas, data no img-src e so Unsplash e Postimages como hosts externos`() {
+    fun `csp tem todas as diretivas, data no img-src e nenhum host externo`() {
         val csp = diretivasCsp()
         for (diretiva in listOf(
             "default-src 'self'",
             "script-src 'self' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: https://images.unsplash.com https://i.postimg.cc",
+            "img-src 'self' data:",
             "connect-src 'self'",
             "font-src 'self'",
             "object-src 'none'",
@@ -61,14 +61,10 @@ class SegurancaTest {
         // gradiente de fallback — e `data:` em img-src é de baixo
         // risco, porque imagem não executa código.
         assertTrue(csp.contains("img-src 'self' data:"), "falta o data: no img-src")
-        // Hosts externos permitidos, só para as imagens de fundo: o
-        // Unsplash (mármore das páginas legais) e o Postimages (foto
-        // de bolhas da tela de login/inicial, hoje embutida — o host
-        // fica listado por compatibilidade). Nenhum outro host
-        // externo na CSP.
-        assertTrue(csp.contains("https://images.unsplash.com"), "falta o Unsplash no img-src")
-        assertTrue(csp.contains("https://i.postimg.cc"), "falta o Postimages no img-src")
-        assertEquals(2, csp.split("https://").size - 1, "só dois hosts https na CSP")
+        // Nenhum host externo na CSP: sem embeds, fontes, scripts ou
+        // imagens de terceiros (a foto de fundo vai embutida em
+        // base64 e os ícones/miniaturas são da própria origem).
+        assertEquals(0, csp.split("https://").size - 1, "nenhum host https na CSP")
         assertFalse(csp.contains("http://"), "nenhum host http sem TLS na CSP")
     }
 

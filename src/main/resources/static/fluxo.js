@@ -1,6 +1,7 @@
 
 "use strict";
 const CORES_QUADRO = ["#1d6b96", "#4c8e2d", "#c87f07", "#c23d2c", "#8c4f8c", "#00aecc"];
+const CORES_QUADRO_NOMES = ["azul", "verde", "laranja", "vermelho", "roxo", "ciano"];
 const PRIORIDADE_LABEL = { alta: "Alta", media: "Média", baixa: "Baixa" };
 
 const $ = (s) => document.querySelector(s);
@@ -672,8 +673,13 @@ async function criarConta() {
   const email = $("#cadastro-email").value.trim().toLowerCase();
   const senha = $("#cadastro-senha").value;
   if (!email || !senha) { mostrarErroLogin("Informe o e-mail e a senha"); return; }
+  if (!$("#cadastro-aceite").checked) {
+    mostrarErroLogin("Para criar a conta, aceite os Termos de Serviço e a Política de Privacidade");
+    $("#cadastro-aceite").focus();
+    return;
+  }
   try {
-    await apiAuth("/api/auth/registrar", "POST", { email, senha, nome: nome || undefined });
+    await apiAuth("/api/auth/registrar", "POST", { email, senha, nome: nome || undefined, aceiteTermos: true });
     emailEmVerificacao = email;
     // Texto neutro de propósito: a resposta do /registrar é genérica
     // (anti-enumeração) e NÃO confirma que o código foi enviado. Se
@@ -1250,7 +1256,13 @@ function criarColunaEl(coluna, cartoes) {
   titulo.className = "coluna-titulo";
   titulo.textContent = coluna.nome;
   titulo.title = "Clique para renomear";
+  titulo.tabIndex = 0;
+  titulo.setAttribute("role", "button");
+  titulo.setAttribute("aria-label", "Renomear coluna " + coluna.nome);
   titulo.addEventListener("click", () => renomearColunaInline(coluna, titulo));
+  titulo.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); renomearColunaInline(coluna, titulo); }
+  });
   cab.appendChild(titulo);
 
   const cont = document.createElement("span");
@@ -1378,6 +1390,15 @@ function criarCartaoEl(cartao) {
   }
 
   el.addEventListener("click", () => abrirModalCartao(cartao.id, el));
+  // Teclado: o cartão é focável e Enter/Espaço abre o detalhe (o
+  // menu ⋮ continua sendo o caminho para as demais ações).
+  el.tabIndex = 0;
+  el.setAttribute("role", "button");
+  el.setAttribute("aria-label", "Abrir cartão: " + cartao.titulo);
+  el.addEventListener("keydown", (ev) => {
+    if (ev.target !== el) return;
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); abrirModalCartao(cartao.id, el); }
+  });
   // Resposta rápida (6) + origem do toque (2): o cartão reage no
   // instante do toque, a partir do ponto tocado — antes de qualquer
   // ida ao servidor. A pressão sai ao soltar, ao cancelar ou ao
@@ -2616,7 +2637,13 @@ function renderizarSubtarefas() {
     titulo.className = "titulo";
     titulo.textContent = s.titulo;
     titulo.title = "Clique para renomear";
+    titulo.tabIndex = 0;
+    titulo.setAttribute("role", "button");
+    titulo.setAttribute("aria-label", "Renomear subtarefa " + s.titulo);
     titulo.addEventListener("click", () => editarTituloSubtarefa(linha, s));
+    titulo.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); editarTituloSubtarefa(linha, s); }
+    });
     const del = document.createElement("button");
     del.type = "button";
     del.className = "btn-remover";
@@ -2799,11 +2826,13 @@ async function enviarAnexo(arquivo) {
 function renderizarCoresNovoQuadro() {
   const el = $("#cores-novo-quadro");
   el.innerHTML = "";
-  for (const cor of CORES_QUADRO) {
+  for (const [indice, cor] of CORES_QUADRO.entries()) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "cor-dot" + (corEscolhida === cor ? " ativa" : "");
     b.style.backgroundColor = cor;
+    b.setAttribute("aria-label", "Cor de fundo " + (CORES_QUADRO_NOMES[indice] || cor));
+    b.setAttribute("aria-pressed", corEscolhida === cor ? "true" : "false");
     b.addEventListener("click", () => { corEscolhida = cor; renderizarCoresNovoQuadro(); });
     el.appendChild(b);
   }
@@ -3104,6 +3133,19 @@ document.addEventListener("keydown", (ev) => {
 aplicarTema(localStorage.getItem("fluxo-tema") === "escuro" ? "escuro" : "claro");
 atualizarAlternador();
 iniciarApp();
+
+/* Aviso de cookies: só cookies/armazenamento essenciais (sessão e
+   preferências), sem rastreamento. Aparece até a pessoa dispensar;
+   a dispensa fica salva neste navegador (fluxo-cookies-aceito). */
+try {
+  if (localStorage.getItem("fluxo-cookies-aceito") !== "1") {
+    $("#aviso-cookies").hidden = false;
+  }
+} catch (e) { /* sem storage: não mostra de novo a cada carga */ }
+$("#btn-aceitar-cookies").addEventListener("click", () => {
+  try { localStorage.setItem("fluxo-cookies-aceito", "1"); } catch (e) { /* sem storage */ }
+  $("#aviso-cookies").hidden = true;
+});
 
 /* PWA: registra o service worker (/sw.js) para o app ser instalável
    na tela inicial. Só rede (o worker não cacheia nada) — o registro

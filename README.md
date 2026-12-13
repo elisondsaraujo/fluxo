@@ -157,10 +157,15 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   diferentes) ou e-mail + senha com verificação por
   código de 6 dígitos (Resend). Criar conta, esqueci a senha
   (redefinição por código) e sair — tudo na tela de login, no mesmo
-  desenho do app. O rodapé da tela de login tem os links
-  **Privacidade** (`/privacidade`) e **Termos** (`/termos`) — páginas
-  públicas, no mesmo desenho do app, exigidas pela tela de
-  consentimento OAuth do Google. O arquivo de verificação do Google
+  desenho do app. Criar conta exige o aceite explícito dos Termos e
+  da Política de Privacidade (checkbox obrigatório; o servidor recusa
+  o cadastro sem `aceiteTermos`, sem vazar existência de conta). O
+  rodapé da tela de login tem os links **Privacidade**
+  (`/privacidade`), **Termos** (`/termos`) e **Cookies**
+  (`/privacidade#cookies`) — páginas públicas exigidas pela tela de
+  consentimento OAuth do Google. Um aviso dispensável informa que só
+  há cookies/armazenamento essenciais (sessão e preferências), sem
+  rastreamento nem analytics; a política nomeia cada um. O arquivo de verificação do Google
   Search Console (`/googlea68731363b5e2388.html`, público, sem login)
   prova a propriedade do domínio — não remover. O perfil no rodapé da sidebar mostra o nome real
   da sessão (do Google ou informado no cadastro; sem nome, usa o
@@ -468,7 +473,7 @@ com `Origin` de outro site dão 403 (CSRF).
 | Método | Rota | Descrição |
 | --- | --- | --- |
 | `GET` | `/api/auth/config` | `{"google": bool, "email": bool}` conforme as variáveis |
-| `POST` | `/api/auth/registrar` | Cria a conta: `{email, senha, nome?}` — responde **sempre 201** genérico, sem revelar se o e-mail já existe. O nome é opcional; vazio, usa o prefixo do e-mail. |
+| `POST` | `/api/auth/registrar` | Cria a conta: `{email, senha, nome?, aceiteTermos}` — sem o aceite dos Termos/Privacidade, 400 antes de qualquer consulta à conta; com aceite, responde **sempre 201** genérico, sem revelar se o e-mail já existe. O nome é opcional; vazio, usa o prefixo do e-mail. |
 | `POST` | `/api/auth/verificar` | Confirma o código: `{email, codigo}` → `{usuario}` + cookie de sessão HttpOnly |
 | `POST` | `/api/auth/login` | `{email, senha}` — só com e-mail verificado; login de não-verificada **não** reenvia código (403 orientando o botão de reenvio); responde `{usuario}` + cookie de sessão HttpOnly |
 | `POST` | `/api/auth/reenviar-codigo` | Reenvia o código: `{email}` — intervalo mínimo de 60 s (429 antes disso); falha no envio → 502 com mensagem genérica (sem detalhe interno) |
@@ -579,7 +584,7 @@ com `node --check` e o `Dockerfile` com `docker build`), e
 **localmente**, com `gradle test` na máquina. Sem o CI verde, nenhum
 deploy é considerado validado.
 
-Verificação local feita aqui (2026-12-12, sobre a branch `muse-fluxo-correcoes-2026-12-12`): **suíte 135/135** (SQLite + Postgres via H2 em modo PostgreSQL — migrações v1–v8, auth, rate limit no banco, bloqueio progressivo com decaimento, excluir conta, PWA, páginas legais), **e2e 197/197** no SQLite (servidor no ar, auth completa com código carimbado no banco de teste, isolamento por usuário, tarefas com subtarefas/comentários/anexos, arquivamento e duplicação, persistência após reiniciar, páginas legais públicas, headers de segurança, bloqueio progressivo de login, trocar-senha e revogar-todas, consumo atômico do código, rate limit de escrita e do callback, anexos por magic bytes) + **e2e 55/55** no caminho Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL) + **teste de frontend 139/139** em jsdom (layout, tema, páginas legais, login e Configurações — `~/workspace/fluxo-scripts/fluxo-domtest/`). O CI está verde na `main` (verificado em 2026-12-11: runs em `c38688bb`, `f330607` e `207caece`, todos `success`).
+Verificação local feita aqui (2026-12-12, sobre a branch `muse-fluxo-juridico-19-2026-12-12`): **suíte 135/135** (SQLite + Postgres via H2 em modo PostgreSQL — migrações v1–v8, auth, rate limit no banco, bloqueio progressivo com decaimento, excluir conta, PWA, páginas legais), **e2e 198/198** no SQLite (servidor no ar, auth completa com código carimbado no banco de teste, isolamento por usuário, tarefas com subtarefas/comentários/anexos, arquivamento e duplicação, persistência após reiniciar, páginas legais públicas, headers de segurança, bloqueio progressivo de login, trocar-senha e revogar-todas, consumo atômico do código, rate limit de escrita e do callback, anexos por magic bytes) + **e2e 55/55** no caminho Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL) + **teste de frontend 145/145** em jsdom (layout, tema, páginas legais, login e Configurações — `~/workspace/fluxo-scripts/fluxo-domtest/`). O CI está verde na `main` (verificado em 2026-12-11: runs em `c38688bb`, `f330607` e `207caece`, todos `success`).
 
 > Não verificado localmente: o fluxo real do Google e do Resend (sem credenciais nesta VM) e a conexão real com o Neon (o caminho Postgres foi validado contra o H2 em modo PostgreSQL). O deploy na Vercel é verificado a cada envio (`/health` e as páginas nos dois domínios). Nesta VM o `gradle test` não roda direto (o sandbox bloqueia TCP entre processos JVM); a verificação local usa `kotlinc` + JUnit Console. Rodar o `gradle test` na máquina/CI antes do merge.
 

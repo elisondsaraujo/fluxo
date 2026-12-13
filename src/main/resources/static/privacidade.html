@@ -37,22 +37,22 @@
 <main class="legal">
   <a class="voltar" href="/">← Voltar ao Fluxo</a>
   <h1>Política de Privacidade</h1>
-  <p class="data">Última atualização: 7 de dezembro de 2026.</p>
+  <p class="data">Última atualização: 12 de dezembro de 2026.</p>
 
   <h2>1. Quem é responsável pelo Fluxo</h2>
-  <p>O Fluxo é um aplicativo de quadros Kanban desenvolvido e mantido por Elison Araujo. Para qualquer assunto relacionado a esta política, o contato é <a href="mailto:fluxo.oficial.app@gmail.com">fluxo.oficial.app@gmail.com</a>.</p>
+  <p>O Fluxo é um aplicativo de quadros Kanban desenvolvido e mantido por Elison Araujo, responsável pelo tratamento dos dados pessoais descritos nesta política. O canal de contato do responsável (encarregado) para assuntos de privacidade e direitos do titular é <a href="mailto:fluxo.oficial.app@gmail.com">fluxo.oficial.app@gmail.com</a>.</p>
 
   <h2>2. Quais dados coletamos</h2>
-  <p>Coletamos apenas os dados necessários para o funcionamento do aplicativo:</p>
+  <p>Coletamos apenas os dados necessários para o funcionamento do aplicativo (minimização de dados):</p>
   <ul>
     <li><strong>Dados da conta:</strong> nome (opcional), endereço de e-mail e senha. A senha é armazenada apenas como hash criptográfico — nunca em texto legível.</li>
-    <li><strong>Login com Google:</strong> quando você entra com o Google, recebemos o nome e o e-mail da sua conta Google, conforme autorizado por você na tela de consentimento.</li>
+    <li><strong>Login com Google:</strong> quando você entra com o Google, recebemos o nome e o e-mail da sua conta Google, conforme autorizado por você na tela de consentimento do Google.</li>
     <li><strong>Conteúdo que você cria:</strong> quadros, colunas, cartões, subtarefas, comentários e anexos (arquivos enviados por você).</li>
-    <li><strong>Dados de segurança:</strong> registros de sessões ativas e de códigos de verificação, usados apenas para autenticar você e proteger a conta.</li>
+    <li><strong>Dados de segurança:</strong> registros de sessões ativas, códigos de verificação, tentativas de login e o endereço IP das requisições de autenticação, usados apenas para autenticar você, limitar abusos e proteger a conta.</li>
   </ul>
-  <p>Não coletamos dados de localização, contatos, fotos do dispositivo ou qualquer informação que não seja digitada por você no aplicativo.</p>
+  <p>Não coletamos dados de localização, contatos, fotos do dispositivo ou qualquer informação que não seja digitada por você no aplicativo. Não usamos os seus dados para publicidade e não vendemos dados pessoais.</p>
 
-  <h2>3. Para que usamos os dados</h2>
+  <h2>3. Para que usamos os dados e qual é a base legal</h2>
   <p>Os dados são usados exclusivamente para:</p>
   <ul>
     <li>criar e manter a sua conta e permitir o login;</li>
@@ -60,6 +60,7 @@
     <li>enviar códigos de verificação e de redefinição de senha por e-mail;</li>
     <li>proteger o serviço contra acessos não autorizados e abusos.</li>
   </ul>
+  <p>As bases legais desse tratamento, conforme a Lei Geral de Proteção de Dados (LGPD), são a <strong>execução do contrato</strong> de uso do serviço (a sua conta e o seu conteúdo) e o <strong>legítimo interesse</strong> na segurança do serviço (registros de sessão, tentativas de login e limites de requisições). Ao criar a conta, você aceita os <a href="/termos">Termos de Serviço</a> e esta política. Não há decisões automatizadas que produzam efeitos jurídicos sobre você.</p>
 
   <h2>4. Onde os dados ficam armazenados</h2>
   <p>O aplicativo é hospedado na Vercel e os dados ficam em um banco de dados Postgres da Neon. O acesso ao banco é restrito ao servidor do aplicativo.</p>
@@ -67,29 +68,42 @@
   <h2>5. Compartilhamento de dados</h2>
   <p>Não vendemos, alugamos nem compartilhamos os seus dados com terceiros para fins de publicidade ou marketing. Os dados são processados apenas pelos serviços necessários ao funcionamento do aplicativo: Vercel (hospedagem), Neon (banco de dados), Resend (envio dos e-mails de verificação) e Google (login, quando você escolhe entrar com o Google). Cada um desses serviços trata os dados somente para prestar o seu próprio serviço, conforme as suas próprias políticas de privacidade.</p>
 
-  <h2>6. Cookies e armazenamento local</h2>
-  <p>O Fluxo usa:</p>
+  <h2 id="cookies">6. Cookies e armazenamento local</h2>
+  <p>O Fluxo usa apenas cookies e armazenamento <strong>essenciais</strong> ao funcionamento. Não usamos cookies de rastreamento, publicidade ou análise de audiência (analytics), e o aplicativo não carrega scripts, fontes ou incorporações (embeds) de terceiros: as páginas chamam apenas o próprio servidor do Fluxo. O login com Google acontece por redirecionamento para o Google, não por incorporação na página.</p>
+  <p>Cookies:</p>
   <ul>
-    <li><strong>token de sessão</strong> guardado no armazenamento local do navegador (localStorage), para manter você logado;</li>
-    <li><strong>preferência de tema</strong> (claro ou escuro) guardada no armazenamento local;</li>
-    <li><strong>cookie de estado anti-falsificação</strong> durante o login com Google, válido por poucos minutos e apagado ao fim do processo.</li>
+    <li><strong>fluxo_sessao</strong> — cookie de sessão de login (HttpOnly, SameSite=Lax, Secure em HTTPS), válido por 7 dias. É o que mantém você logado; sem ele, o login não funciona.</li>
+    <li><strong>fluxo_oauth_state</strong> — cookie temporário de proteção contra falsificação (CSRF) durante o login com Google, válido por 10 minutos e apagado ao fim do processo.</li>
   </ul>
-  <p>Não usamos cookies de rastreamento nem de publicidade.</p>
+  <p>Armazenamento local do navegador (localStorage), que fica só no seu aparelho e não é enviado ao servidor:</p>
+  <ul>
+    <li><strong>fluxo-tema</strong> e <strong>fluxo-visao</strong> — suas preferências de tema (claro/escuro) e de visualização (Kanban/lista);</li>
+    <li><strong>fluxo-quadro-atual</strong> — qual quadro abrir na próxima visita;</li>
+    <li><strong>fluxo-notif-lidas</strong> — quais notificações de prazo você já viu;</li>
+    <li><strong>fluxo-ultimo-acesso</strong> — o método usado no último login (Google ou senha), só para mostrar o selo “Último acesso”;</li>
+    <li><strong>fluxo-demo-v1</strong> — os dados da demonstração sem conta, que nunca saem do seu navegador;</li>
+    <li><strong>fluxo-cookies-aceito</strong> — registra que você dispensou o aviso de cookies.</li>
+  </ul>
+  <p>Você pode apagar cookies e armazenamento local nas configurações do navegador a qualquer momento; ao fazer isso, será preciso entrar de novo e as preferências salvas serão perdidas.</p>
 
   <h2>7. Segurança</h2>
-  <p>As senhas passam por hash com PBKDF2 antes de serem guardadas, os tokens de sessão são armazenados apenas como hash, e todas as rotas do aplicativo exigem autenticação. Mesmo assim, nenhum serviço é 100% à prova de falhas: guarde a sua senha e não a compartilhe com ninguém.</p>
+  <p>As senhas passam por hash com PBKDF2 antes de serem guardadas, os tokens de sessão e os códigos de verificação são armazenados apenas como hash, o cookie de sessão é HttpOnly e todas as rotas do aplicativo exigem autenticação e conferência de propriedade dos dados. Mesmo assim, nenhum serviço é 100% à prova de falhas: guarde a sua senha e não a compartilhe com ninguém.</p>
 
   <h2>8. Seus direitos (LGPD)</h2>
-  <p>Conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018), você tem direito a confirmar a existência de tratamento dos seus dados, acessá-los, corrigi-los e pedir a sua eliminação. Você pode corrigir o nome da sua conta e apagar os seus quadros, cartões e anexos diretamente no aplicativo. Para excluir a sua conta e todos os dados associados a ela, use o botão “Excluir conta” em Configurações dentro do aplicativo — contas com senha pedem a senha atual para confirmar, e a exclusão é imediata e definitiva. Você também pode pedir a exclusão por e-mail para <a href="mailto:fluxo.oficial.app@gmail.com">fluxo.oficial.app@gmail.com</a> a partir do e-mail da conta.</p>
+  <p>Conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018), você tem direito a: confirmar a existência de tratamento dos seus dados; acessá-los; corrigir dados incompletos, inexatos ou desatualizados; pedir a anonimização, o bloqueio ou a eliminação de dados desnecessários ou tratados em desconformidade; pedir a portabilidade dos seus dados; ser informado sobre com quem os dados são compartilhados; revogar o consentimento, quando ele for a base do tratamento; e peticionar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+  <p>Você pode corrigir o nome da sua conta e apagar os seus quadros, cartões e anexos diretamente no aplicativo. Para excluir a sua conta e todos os dados associados a ela, use o botão “Excluir conta” em Configurações dentro do aplicativo — contas com senha pedem a senha atual para confirmar, e a exclusão é imediata e definitiva. Para exercer qualquer outro direito, escreva para <a href="mailto:fluxo.oficial.app@gmail.com">fluxo.oficial.app@gmail.com</a> a partir do e-mail da conta.</p>
 
   <h2>9. Por quanto tempo guardamos os dados</h2>
-  <p>Os dados da conta e o conteúdo criado por você são mantidos enquanto a conta existir. Ao pedir a exclusão da conta, os dados são apagados.</p>
+  <p>Os dados da conta e o conteúdo criado por você são mantidos enquanto a conta existir. As sessões expiram em 7 dias, os códigos de verificação em 10 minutos e os registros de limite de requisições valem pela janela de proteção (minutos). Ao excluir a conta, os dados associados são apagados dos sistemas ativos do aplicativo.</p>
 
-  <h2>10. Alterações desta política</h2>
+  <h2>10. Imagens e créditos</h2>
+  <p>A foto de fundo das telas de acesso e inicial (bolhas laranja e branco) é de Solen Feyissa, publicada no Unsplash sob a licença livre do Unsplash, e vai embutida no próprio aplicativo. A marca e os ícones do Fluxo são do próprio projeto. Os arquivos que você anexa aos cartões continuam sendo seus e de sua responsabilidade, inclusive quanto a direitos de imagem de terceiros.</p>
+
+  <h2>11. Alterações desta política</h2>
   <p>Se esta política mudar, a data de atualização no topo desta página será alterada. Mudanças relevantes serão comunicadas dentro do aplicativo.</p>
 
-  <h2>11. Contato</h2>
-  <p>Dúvidas sobre privacidade ou sobre os seus dados: <a href="mailto:fluxo.oficial.app@gmail.com">fluxo.oficial.app@gmail.com</a>.</p>
+  <h2>12. Contato</h2>
+  <p>Dúvidas sobre privacidade ou sobre os seus dados: <a href="mailto:fluxo.oficial.app@gmail.com">fluxo.oficial.app@gmail.com</a>. Veja também os <a href="/termos">Termos de Serviço</a>.</p>
 </main>
 </body>
 </html>

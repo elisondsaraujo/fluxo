@@ -372,12 +372,14 @@ html[data-theme="claro"] .cor-dot.ativa { border-color: #3a2a1e; }
 .barra-quadro .btn { flex-shrink: 0; }
 .btn-primario {
   background: linear-gradient(120deg, var(--color-primary), var(--color-accent));
-  color: #fff;
+  /* Texto escuro: branco sobre o laranja reprova no WCAG AA
+     (2,15-3,19:1); #2d1e16 fica entre 5,04:1 e 7,47:1. */
+  color: #2d1e16;
   border-color: transparent;
 }
 .btn-primario:hover { background: linear-gradient(120deg, #fbbf24, var(--color-primary)); }
-.btn-perigo { background: #eb5a46; color: #fff; border-color: transparent; }
-.btn-perigo:hover { background: #d13a24; }
+.btn-perigo { background: #d13a24; color: #fff; border-color: transparent; } /* branco sobre #d13a24 = 4,84:1 (AA) */
+.btn-perigo:hover { background: #b92f1c; }
 .btn-neutro { background: var(--hover); color: var(--color-text-primary); }
 .btn-neutro:hover { background: var(--hover-forte); }
 .quadro { flex: 1; align-items: flex-start; overflow-y: hidden; background: transparent; min-height: 0; }
@@ -469,9 +471,9 @@ html[data-theme="escuro"] .cartao:hover { background: #fbf3e8; }
   transform: rotate(2deg) scale(1.03);
   box-shadow: 0 10px 24px rgba(35, 20, 12, 0.30);
 }
-.etiqueta { display: inline-block; font-weight: 700; line-height: 1; border-radius: 999px; color: #fff; }
+.etiqueta { display: inline-block; font-weight: 700; line-height: 1; border-radius: 999px; color: #2d1e16; } /* escuro sobre alta/media/baixa: 4,65/7,63/6,80:1 */
 .etiqueta.alta { background: #eb5a46; }
-.etiqueta.media { background: #eca531; color: #fff; }
+.etiqueta.media { background: #eca531; }
 .etiqueta.baixa { background: #61bd4f; }
 .cartao-meta { display: flex; color: rgba(45, 30, 22, 0.65); align-items: center; }
 html[data-theme="claro"] .cartao-meta { color: rgba(58, 42, 30, 0.65); }
@@ -1018,13 +1020,13 @@ html[data-theme="claro"] .config-perigo .rotulo { color: #bf2600; }
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  color: #fff;
+  color: #2d1e16;
   font-size: 16px;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
   cursor: pointer;
-  text-shadow: 0 1px 12px rgba(45, 30, 22, 0.55);
+  text-shadow: 0 1px 14px rgba(255, 241, 224, 0.55);
 }
 .login-entrar-senha:hover { text-decoration: underline; text-underline-offset: 4px; }
 .login-senha-wrap .login-ultimo-acesso { right: -14px; }
@@ -1041,7 +1043,7 @@ html[data-theme="claro"] .config-perigo .rotulo { color: #bf2600; }
 .login-acao:focus-visible { outline-offset: 3px; }
 .login-rodape a:focus-visible { outline-offset: 3px; }
 .login-entrar-senha:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid #2d1e16;
   outline-offset: 2px;
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -2133,4 +2135,83 @@ label.btn[for="campo-anexo"] {
     transition-duration: 0.01ms !important;
   }
   .nav-destaque, .nav-destaque-interno { transition: none !important; }
+}
+
+/* ---------- Jurídico/acessibilidade (checklist 19 itens) ---------- */
+/* Consentimento do cadastro: checkbox + links legais. */
+.login-formulario label.login-consentimento {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 18px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.login-consentimento input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+.login-consentimento a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.login-consentimento-nota {
+  margin-top: 14px;
+  text-align: center;
+  color: #3b2412;
+  font-size: 13px;
+  line-height: 1.45;
+  text-shadow: 0 1px 14px rgba(255, 241, 224, 0.42);
+}
+.login-consentimento-nota a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* Aviso de cookies essenciais: discreto, dispensável, sem bloquear
+   login nem demonstração. */
+.aviso-cookies {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--painel);
+  color: var(--color-text-primary);
+  border: 1px solid var(--borda-vidro);
+  box-shadow: var(--sombra-painel);
+  -webkit-backdrop-filter: blur(var(--blur-glass));
+  backdrop-filter: blur(var(--blur-glass));
+  font-size: 14px;
+  line-height: 1.45;
+}
+.aviso-cookies p { flex: 1; }
+.aviso-cookies a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.aviso-cookies .btn { flex: 0 0 auto; min-height: 44px; padding: 10px 18px; border-radius: 999px; }
+/* Anexo pelo teclado: input visualmente oculto mas focável; o foco
+   aparece no rótulo-botão logo depois dele. */
+.campo-anexo-oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.campo-anexo-oculto:focus-visible + label[for="campo-anexo"] {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.app.modo-demonstracao .campo-anexo-oculto { display: none; }
+/* Foco visível nos elementos clicáveis que viraram botões de teclado. */
+.cartao:focus-visible,
+.coluna-titulo:focus-visible,
+.subtarefa .titulo:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }

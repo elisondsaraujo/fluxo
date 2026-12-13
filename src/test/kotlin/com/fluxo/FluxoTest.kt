@@ -1674,14 +1674,32 @@ class FluxoTest {
         assertTrue(privacidade.contains("Voltar ao Fluxo"))
         // A política descreve a exclusão pelo botão em Configurações.
         assertTrue(privacidade.contains("Excluir conta"))
+        // Checklist jurídico: cookies essenciais nomeados, sem
+        // analytics/embeds, base legal e crédito da foto de fundo.
+        assertTrue(privacidade.contains("id=\"cookies\""))
+        assertTrue(privacidade.contains("fluxo_sessao"))
+        assertTrue(privacidade.contains("fluxo_oauth_state"))
+        assertTrue(privacidade.contains("fluxo-cookies-aceito"))
+        assertTrue(privacidade.contains("execução do contrato"))
+        assertTrue(privacidade.contains("Solen Feyissa"))
+        assertFalse(privacidade.contains("token de sessão</strong> guardado no armazenamento local"))
         val termos = File(base, "termos.html").readText()
         assertTrue(termos.contains("Termos de Serviço"))
         assertTrue(termos.contains("fluxo.oficial.app@gmail.com"))
         assertTrue(termos.contains("Voltar ao Fluxo"))
-        // Rodapé da tela de login com os dois links.
+        // Serviço gratuito: preço e reembolso explícitos, sem cobrança.
+        assertTrue(termos.contains("gratuito"))
+        assertTrue(termos.contains("reembolso"))
+        assertTrue(termos.contains("100 MiB"))
+        // Rodapé da tela de login com os links legais e de cookies.
         val index = File(base, "index.html").readText()
         assertTrue(index.contains("href=\"/privacidade\""))
         assertTrue(index.contains("href=\"/termos\""))
+        assertTrue(index.contains("href=\"/privacidade#cookies\""))
+        // Consentimento obrigatório no cadastro e aviso de cookies.
+        assertTrue(index.contains("id=\"cadastro-aceite\""))
+        assertTrue(index.contains("id=\"aviso-cookies\""))
+        assertTrue(index.contains("id=\"btn-aceitar-cookies\""))
     }
 
     @Test

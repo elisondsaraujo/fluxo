@@ -14,8 +14,9 @@ package com.fluxo
  *   `index.html` (não há scripts externos). O `unsafe-inline` é o
  *   preço de manter o frontend num arquivo só; sem ele, o app quebra.
  * - `style-src 'self' 'unsafe-inline'`: o CSS inline do `index.html`.
- * - `img-src 'self' data: https://images.unsplash.com https://i.postimg.cc`:
- *   só imagens da própria origem, `data:` URIs e desses dois hosts. O
+ * - `img-src 'self' data:`:
+ *   só imagens da própria origem (ícones do PWA e miniaturas de
+ *   anexo) e `data:` URIs. O
  *   `data:` é obrigatório: o fundo da tela de login e da inicial é a
  *   foto de bolhas embutida na página como `data:image/jpeg;base64`
  *   (desde a main 499eb9d) e o navegador só pinta um `background-image`
@@ -23,11 +24,9 @@ package com.fluxo
  *   a foto é bloqueada pela CSP e só aparece o gradiente de fallback
  *   (foi o que aconteceu em 2026-12-07/08: o HTML tinha a foto, byte
   *   a byte certa, mas nenhum navegador a mostrava). `data:` no
-   *   `img-src` é de baixo risco: imagem não executa código. O mármore
-    *   das páginas legais (`photo-1611464763511`) continua no Unsplash;
-     *   o Postimages fica listado por compatibilidade (não é mais
-      *   referenciado desde o embutimento). Nenhum outro host externo de
-       *   imagem é permitido.
+   *   `img-src` é de baixo risco: imagem não executa código. Nenhum
+ *   host externo de imagem é permitido: o app não carrega embeds,
+ *   fontes, scripts ou imagens de terceiros.
  * - `connect-src 'self'`: o frontend só chama a própria API.
  * - `font-src 'self'`: só a fonte do sistema, nenhuma webfont.
  * - `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
@@ -47,10 +46,9 @@ package com.fluxo
  * HSTS é ignorado pelo navegador de qualquer forma.
  *
  * Referrer-Policy `no-referrer`: o app não tem nenhum uso legítimo do
- * Referer — não há links externos nem analytics. O token de sessão
- * vive no hash da URL (`/#token=...`, que nunca é enviado no Referer),
- * mas zerar o Referer elimina qualquer vazamento de detalhe da URL sem
- * custo.
+ * Referer — não há analytics nem embeds de terceiros, e o token de
+ * sessão vive só no cookie HttpOnly. Zerar o Referer elimina qualquer
+ * vazamento de detalhe da URL sem custo.
  *
  * Permissions-Policy: o app não usa câmera, microfone nem
  * geolocalização — tudo negado.
@@ -68,7 +66,7 @@ fun diretivasCsp(): String = listOf(
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https://images.unsplash.com https://i.postimg.cc",
+    "img-src 'self' data:",
     "connect-src 'self'",
     "font-src 'self'",
     "object-src 'none'",

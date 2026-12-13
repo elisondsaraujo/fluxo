@@ -372,6 +372,15 @@ fun Application.rotasAuth(repoAuth: RepositorioAuth, limitador: LimitadorRate) {
                 }
                 val email = req.email.trim().lowercase()
                 if (!call.limitarAuth(email, limitador)) return@post
+                // Consentimento antes de qualquer consulta à conta:
+                // a recusa é idêntica exista ou não cadastro com este
+                // e-mail, então não quebra a anti-enumeração.
+                if (!req.aceiteTermos) {
+                    return@post call.respond(
+                        HttpStatusCode.BadRequest,
+                        ErroResposta("É preciso aceitar os Termos de Serviço e a Política de Privacidade para criar a conta.")
+                    )
+                }
                 if (!EmailUtil.sintaxeValida(email)) {
                     return@post call.respond(
                         HttpStatusCode.BadRequest, ErroResposta("Informe um e-mail válido.")
