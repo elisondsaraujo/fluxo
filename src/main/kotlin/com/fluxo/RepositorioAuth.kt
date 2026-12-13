@@ -22,7 +22,11 @@ data class Usuario(
     val provider: String,
     val providerId: String?,
     val emailVerificado: Boolean,
-    val createdAt: Long
+    val createdAt: Long,
+    /** Instante do aceite dos Termos/Privacidade (ms); null em contas anteriores à v9. */
+    val aceiteTermosEm: Long?,
+    /** Versão aceita (data das páginas legais); null em contas anteriores à v9. */
+    val aceiteTermosVersao: String?
 )
 
 data class Sessao(
@@ -114,26 +118,44 @@ class RepositorioAuth(private val banco: Banco) {
          * trancada indefinidamente).
          */
         const val JANELA_DECAIMENTO_FALHAS_MS: Long = 60L * 60 * 1000
+
+        /**
+         * Versão dos Termos de Serviço/Política de Privacidade aceita
+         * na criação da conta, gravada em `aceite_termos_versao`
+         * (migração v9). É a data de "Última atualização" das páginas
+         * legais (`privacidade.html`/`termos.html`): ao alterar os
+         * textos de forma relevante, atualizar a data nas páginas e
+         * esta constante juntas, para o registro dizer exatamente
+         * qual versão cada conta aceitou.
+         */
+        const val VERSAO_TERMOS_ACEITE = "2026-12-12"
     }
 
     // ------------------------------------------------------------------
     // Usuários
     // ------------------------------------------------------------------
 
-    private fun mapearUsuario(rs: java.sql.ResultSet): Usuario = Usuario(
-        id = rs.getLong("id"),
-        email = rs.getString("email"),
-        nome = rs.getString("nome"),
-        senhaHash = rs.getString("senha_hash"),
-        provider = rs.getString("provider"),
-        providerId = rs.getString("provider_id"),
-        emailVerificado = rs.getInt("email_verificado") != 0,
-        createdAt = rs.getLong("created_at")
-    )
+    private fun mapearUsuario(rs: java.sql.ResultSet): Usuario {
+        val aceiteEm = rs.getLong("aceite_termos_em")
+        val aceiteEmNulo = rs.wasNull()
+        return Usuario(
+            id = rs.getLong("id"),
+            email = rs.getString("email"),
+            nome = rs.getString("nome"),
+            senhaHash = rs.getString("senha_hash"),
+            provider = rs.getString("provider"),
+            providerId = rs.getString("provider_id"),
+            emailVerificado = rs.getInt("email_verificado") != 0,
+            createdAt = rs.getLong("created_at"),
+            aceiteTermosEm = if (aceiteEmNulo) null else aceiteEm,
+            aceiteTermosVersao = rs.getString("aceite_termos_versao")
+        )
+    }
 
     fun buscarUsuarioPorEmail(email: String): Usuario? = synchronized(banco.trava) {
         conn.prepareStatement(
-            "SELECT id, email, nome, senha_hash, provider, provider_id, email_verificado, created_at " +
+            "SELECT id, email, nome, senha_hash, provider, provider_id, email_verificado, created_at, " +
+                "aceite_termos_em, aceite_termos_versao " +
                 "FROM usuarios WHERE email = ?"
         ).use { stmt ->
             stmt.setString(1, normalizarEmail(email))
@@ -145,7 +167,8 @@ class RepositorioAuth(private val banco: Banco) {
 
     fun buscarUsuarioPorId(id: Long): Usuario? = synchronized(banco.trava) {
         conn.prepareStatement(
-            "SELECT id, email, nome, senha_hash, provider, provider_id, email_verificado, created_at " +
+            "SELECT id, email, nome, senha_hash, provider, provider_id, email_verificado, created_at, " +
+                "aceite_termos_em, aceite_termos_versao " +
                 "FROM usuarios WHERE id = ?"
         ).use { stmt ->
             stmt.setLong(1, id)
@@ -157,7 +180,8 @@ class RepositorioAuth(private val banco: Banco) {
 
     fun buscarPorProvider(provider: String, providerId: String): Usuario? = synchronized(banco.trava) {
         conn.prepareStatement(
-            "SELECT id, email, nome, senha_hash, provider, provider_id, email_verificado, created_at " +
+            "SELECT id, email, nome, senha_hash, provider, provider_id, email_verificado, created_at, " +
+                "aceite_termos_em, aceite_termos_versao " +
                 "FROM usuarios WHERE provider = ? AND provider_id = ?"
         ).use { stmt ->
             stmt.setString(1, provider)
@@ -171,20 +195,30 @@ class RepositorioAuth(private val banco: Banco) {
     /**
      * Cria a conta de e-mail+senha (ainda não verificada). Null se o e-mail já existe.
      * O nome é opcional: vazio usa o prefixo do e-mail ("ana@..." vira "ana").
+     *
+     * Pré-condição do chamador: o aceite dos Termos/Privacidade já foi
+     * validado (o `/registrar` recusa sem `aceiteTermos=true` antes de
+     * consultar a conta). A criação grava o instante e a versão do
+     * aceite (v9); conta já existente não é tocada — re-registro não
+     * vira preenchimento retroativo do campo.
      */
     fun criarUsuarioEmail(email: String, senhaHash: String, nome: String? = null): Long? = tx {
         val normalizado = normalizarEmail(email)
         if (buscarUsuarioPorEmail(normalizado) != null) return@tx null
         val nomeFinal = nome?.trim()?.takeIf { it.isNotEmpty() } ?: normalizado.substringBefore("@")
+        val instante = agora()
         conn.prepareStatement(
-            "INSERT INTO usuarios (email, nome, senha_hash, provider, provider_id, email_verificado, created_at) " +
-                "VALUES (?, ?, ?, 'email', NULL, 0, ?)",
+            "INSERT INTO usuarios (email, nome, senha_hash, provider, provider_id, email_verificado, created_at, " +
+                "aceite_termos_em, aceite_termos_versao) " +
+                "VALUES (?, ?, ?, 'email', NULL, 0, ?, ?, ?)",
             PreparedStatement.RETURN_GENERATED_KEYS
         ).use { stmt ->
             stmt.setString(1, normalizado)
             stmt.setString(2, nomeFinal)
             stmt.setString(3, senhaHash)
-            stmt.setLong(4, agora())
+            stmt.setLong(4, instante)
+            stmt.setLong(5, instante)
+            stmt.setString(6, VERSAO_TERMOS_ACEITE)
             stmt.executeUpdate()
             stmt.generatedKeys.use { rs ->
                 rs.next()
@@ -203,6 +237,12 @@ class RepositorioAuth(private val banco: Banco) {
      *
      * Exceção: conta de e-mail NUNCA verificada + Google verificou o
      * e-mail → a linha é CONVERTIDA em conta Google (ver abaixo).
+     *
+     * O aceite dos Termos/Privacidade (v9) é gravado só na CRIAÇÃO da
+     * conta Google — a tela de entrada traz a nota de concordância.
+     * Login de conta existente e conversão de conta pendente não
+     * preenchem nem sobrescrevem o registro: conta anterior à v9
+     * continua com NULL, sem data retroativa inventada.
      */
     sealed interface ResultadoOAuth {
         data class Ok(val usuarioId: Long, val criado: Boolean) : ResultadoOAuth
@@ -258,16 +298,20 @@ class RepositorioAuth(private val banco: Banco) {
             return@tx ResultadoOAuth.EmailDeOutroProvedor(porEmail.provider)
         }
         if (!emailVerificado) return@tx ResultadoOAuth.EmailNaoVerificado
+        val instante = agora()
         val id = conn.prepareStatement(
-            "INSERT INTO usuarios (email, nome, senha_hash, provider, provider_id, email_verificado, created_at) " +
-                "VALUES (?, ?, NULL, ?, ?, 1, ?)",
+            "INSERT INTO usuarios (email, nome, senha_hash, provider, provider_id, email_verificado, created_at, " +
+                "aceite_termos_em, aceite_termos_versao) " +
+                "VALUES (?, ?, NULL, ?, ?, 1, ?, ?, ?)",
             PreparedStatement.RETURN_GENERATED_KEYS
         ).use { stmt ->
             stmt.setString(1, normalizado)
             stmt.setString(2, nomeFinal)
             stmt.setString(3, provider)
             stmt.setString(4, providerId)
-            stmt.setLong(5, agora())
+            stmt.setLong(5, instante)
+            stmt.setLong(6, instante)
+            stmt.setString(7, VERSAO_TERMOS_ACEITE)
             stmt.executeUpdate()
             stmt.generatedKeys.use { rs ->
                 rs.next()

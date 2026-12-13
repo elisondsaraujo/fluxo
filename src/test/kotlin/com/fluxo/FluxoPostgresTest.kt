@@ -39,13 +39,13 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres cria tabelas e marca versao 8 em meta`() {
+    fun `migracao postgres cria tabelas e marca versao 9 em meta`() {
         assertTrue(banco.ping())
         assertEquals(ModoBanco.POSTGRES, banco.modo)
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                 assertTrue(rs.next())
-                assertEquals("8", rs.getString(1))
+                assertEquals("9", rs.getString(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM information_schema.tables " +
@@ -77,11 +77,20 @@ class FluxoPostgresTest {
                 assertTrue(rs.next())
                 assertEquals(1, rs.getInt(1))
             }
+            // Registro datado do aceite dos termos (v9).
+            stmt.executeQuery(
+                "SELECT COUNT(*) FROM information_schema.columns " +
+                    "WHERE table_name = 'usuarios' " +
+                    "AND column_name IN ('aceite_termos_em', 'aceite_termos_versao')"
+            ).use { rs ->
+                assertTrue(rs.next())
+                assertEquals(2, rs.getInt(1))
+            }
         }
     }
 
     @Test
-    fun `migracao postgres v1 para v8 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v1 para v9 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         // Banco v1 montado à mão (DDL antigo + meta '1'); o H2 em
         // memória sobrevive entre conexões com DB_CLOSE_DELAY=-1.
         val url = "jdbc:h2:mem:fluxo_pg_v1_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
@@ -119,7 +128,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("8", rs.getString(1))
+                    assertEquals("9", rs.getString(1))
                 }
             }
             val lista = repoV3.listarQuadros()
@@ -132,7 +141,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v2 para v8 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao postgres v2 para v9 cria tabelas de tarefas sem perder dados`() {
         // Banco v2 montado à mão (DDL com arquivado + meta '2').
         val url = "jdbc:h2:mem:fluxo_pg_v2_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
@@ -176,7 +185,7 @@ class FluxoPostgresTest {
             bancoV3.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("8", rs.getString(1))
+                    assertEquals("9", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +
@@ -456,7 +465,7 @@ class FluxoPostgresTest {
     // ------------------------- Auth (v4) no Postgres -------------------------
 
     @Test
-    fun `migracao postgres v3 para v8 cria tabelas de auth e usuario_id sem perder dados`() {
+    fun `migracao postgres v3 para v9 cria tabelas de auth e usuario_id sem perder dados`() {
         val url = "jdbc:h2:mem:fluxo_pg_v3_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
         java.sql.DriverManager.getConnection(url).use { conn ->
             conn.createStatement().use { stmt ->
@@ -519,7 +528,7 @@ class FluxoPostgresTest {
             bancoV4.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("8", rs.getString(1))
+                    assertEquals("9", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables " +
@@ -557,7 +566,7 @@ class FluxoPostgresTest {
     }
 
     @Test
-    fun `migracao postgres v6 para v8 cria limites_rate sem perder dados`() {
+    fun `migracao postgres v6 para v9 cria limites_rate sem perder dados`() {
         // Banco v6 montado à mão (DDL da v6 + meta '6'); a v7 só
         // adiciona a tabela do rate limit — nada mais muda.
         val url = "jdbc:h2:mem:fluxo_pg_v6_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
@@ -636,7 +645,7 @@ class FluxoPostgresTest {
             bancoV7.conexao.createStatement().use { stmt ->
                 stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
                     assertTrue(rs.next())
-                    assertEquals("8", rs.getString(1))
+                    assertEquals("9", rs.getString(1))
                 }
                 stmt.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'limites_rate'"
@@ -653,6 +662,93 @@ class FluxoPostgresTest {
             assertFalse(limitador.tentar(chave, 1, 60_000))
         } finally {
             bancoV7.fechar()
+        }
+    }
+
+    @Test
+    fun `migracao postgres v8 para v9 adiciona aceite dos termos sem inventar data`() {
+        val url = "jdbc:h2:mem:fluxo_pg_v8_${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"
+        java.sql.DriverManager.getConnection(url).use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.executeUpdate(
+                    "CREATE TABLE meta (chave TEXT PRIMARY KEY, valor TEXT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE quadros (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "nome TEXT NOT NULL, cor TEXT NOT NULL DEFAULT '#0079bf', " +
+                        "arquivado INTEGER NOT NULL DEFAULT 0, usuario_id BIGINT, created_at BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE usuarios (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "email TEXT NOT NULL UNIQUE, nome TEXT, senha_hash TEXT, " +
+                        "provider TEXT NOT NULL DEFAULT 'email', provider_id TEXT, " +
+                        "email_verificado INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, " +
+                        "UNIQUE(provider, provider_id))"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE colunas (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "quadro_id BIGINT NOT NULL REFERENCES quadros(id) ON DELETE CASCADE, " +
+                        "nome TEXT NOT NULL, posicao INTEGER NOT NULL, created_at BIGINT NOT NULL)"
+                )
+                stmt.executeUpdate(
+                    "CREATE TABLE cartoes (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                        "coluna_id BIGINT NOT NULL REFERENCES colunas(id) ON DELETE CASCADE, " +
+                        "titulo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', " +
+                        "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
+                        "posicao INTEGER NOT NULL, created_at BIGINT NOT NULL, " +
+                        "sinalizado INTEGER NOT NULL DEFAULT 0, " +
+                        "concluido INTEGER NOT NULL DEFAULT 0, " +
+                        "arquivado INTEGER NOT NULL DEFAULT 0)"
+                )
+                stmt.executeUpdate("INSERT INTO meta (chave, valor) VALUES ('versao', '8')")
+                stmt.executeUpdate(
+                    "INSERT INTO usuarios (email, nome, senha_hash, provider, email_verificado, created_at) " +
+                        "VALUES ('antiga@exemplo.com', 'Antiga', 'hash-antigo', 'email', 1, 123)"
+                )
+                stmt.executeUpdate(
+                    "INSERT INTO quadros (nome, cor, arquivado, usuario_id, created_at) " +
+                        "VALUES ('Quadro antigo', '#0079bf', 0, 1, 123)"
+                )
+            }
+        }
+        val bancoV9 = Banco.postgres(url)
+        try {
+            val repoAuthV9 = RepositorioAuth(bancoV9)
+            bancoV9.conexao.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT valor FROM meta WHERE chave = 'versao'").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("9", rs.getString(1))
+                }
+                stmt.executeQuery(
+                    "SELECT COUNT(*) FROM information_schema.columns " +
+                        "WHERE table_name = 'usuarios' " +
+                        "AND column_name IN ('aceite_termos_em', 'aceite_termos_versao')"
+                ).use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(2, rs.getInt(1))
+                }
+            }
+            assertEquals("Quadro antigo", Repositorio(bancoV9).listarQuadros()[0].nome)
+            val antiga = repoAuthV9.buscarUsuarioPorEmail("antiga@exemplo.com")!!
+            assertNull(antiga.aceiteTermosEm)
+            assertNull(antiga.aceiteTermosVersao)
+            // Contas novas (e-mail e Google) gravam instante e versão
+            // também no dialeto Postgres.
+            val antes = System.currentTimeMillis()
+            val idNova = repoAuthV9.criarUsuarioEmail("nova@exemplo.com", Senhas.hash("senha-boa-123"))!!
+            val google = repoAuthV9.criarOuBuscarUsuarioOAuth("google", "sub-v9", "g@exemplo.com", true)
+            val depois = System.currentTimeMillis()
+            val nova = repoAuthV9.buscarUsuarioPorId(idNova)!!
+            assertNotNull(nova.aceiteTermosEm)
+            assertTrue(nova.aceiteTermosEm!! in antes..depois)
+            assertEquals(RepositorioAuth.VERSAO_TERMOS_ACEITE, nova.aceiteTermosVersao)
+            val googleId = (google as RepositorioAuth.ResultadoOAuth.Ok).usuarioId
+            val contaGoogle = repoAuthV9.buscarUsuarioPorId(googleId)!!
+            assertNotNull(contaGoogle.aceiteTermosEm)
+            assertTrue(contaGoogle.aceiteTermosEm!! in antes..depois)
+            assertEquals(RepositorioAuth.VERSAO_TERMOS_ACEITE, contaGoogle.aceiteTermosVersao)
+        } finally {
+            bancoV9.fechar()
         }
     }
 

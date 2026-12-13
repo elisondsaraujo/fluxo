@@ -160,6 +160,10 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   desenho do app. Criar conta exige o aceite explícito dos Termos e
   da Política de Privacidade (checkbox obrigatório; o servidor recusa
   o cadastro sem `aceiteTermos`, sem vazar existência de conta). O
+  aceite fica registrado no banco com data/hora e versão aceita
+  (`aceite_termos_em`/`aceite_termos_versao`, migração v9) na criação
+  por e-mail e na criação via Google; contas anteriores à v9 ficam
+  com NULL, sem data retroativa inventada. O
   rodapé da tela de login tem os links **Privacidade**
   (`/privacidade`), **Termos** (`/termos`) e **Cookies**
   (`/privacidade#cookies`) — páginas públicas exigidas pela tela de
@@ -262,7 +266,10 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   (alta, média, baixa), estados vazios, toasts de confirmação/erro
   com fechamento manual, responsiva (sidebar recolhível no celular).
   As páginas legais (Privacidade/Termos) têm fundo branco com texto
-  preto.
+  preto. Os modais têm armadilha de foco: Tab e Shift+Tab circulam
+  só entre os elementos focáveis do modal aberto, o Esc fecha o
+  modal do topo e, ao fechar, o foco volta para o elemento que o
+  abriu.
 - **PWA (app instalável):** `manifest.json` ("Fluxo — Quadro Kanban",
   `display: standalone`, cor do tema `#f59e0b`), ícones `icon-192.png` /
   `icon-512.png` (e `icon-maskable-512.png`) gerados da logo, e `sw.js`
@@ -542,7 +549,7 @@ fluxo/
 │   ├── Application.kt          # main + configuração do Ktor
 │   ├── Autenticacao.kt         # senhas (PBKDF2), tokens, códigos, e-mail (MX), rate limit no banco
 │   ├── CabecalhosSeguranca.kt  # headers de segurança e CSP
-│   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações v1–v8
+│   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações v1–v9
 │   ├── EmailFluxo.kt           # envio de códigos via Resend
 │   ├── GoogleOAuth.kt          # OAuth2 do Google (code flow + userinfo)
 │   ├── HttpFluxo.kt            # cliente HTTP (token do Google, Resend)
@@ -564,7 +571,7 @@ fluxo/
 │   ├── termos.html             # Termos de Serviço (/termos)
 │   └── googlea68731363b5e2388.html  # verificação do Google Search Console
 └── src/test/kotlin/com/fluxo/
-    ├── FluxoTest.kt            # testes JUnit 5, SQLite (migrações v1–v8, estado do cartão v8, arquivamento, PWA, páginas legais)
+    ├── FluxoTest.kt            # testes JUnit 5, SQLite (migrações v1–v9, estado do cartão v8, aceite datado v9, arquivamento, PWA, páginas legais)
     ├── FluxoPostgresTest.kt    # testes no dialeto Postgres via H2
     └── SegurancaTest.kt        # testes de segurança (auth, rate limit, headers, bloqueio com decaimento, excluir conta)
 ```
@@ -584,7 +591,7 @@ com `node --check` e o `Dockerfile` com `docker build`), e
 **localmente**, com `gradle test` na máquina. Sem o CI verde, nenhum
 deploy é considerado validado.
 
-Verificação local feita aqui (2026-12-12, sobre a branch `muse-fluxo-juridico-19-2026-12-12`): **suíte 135/135** (SQLite + Postgres via H2 em modo PostgreSQL — migrações v1–v8, auth, rate limit no banco, bloqueio progressivo com decaimento, excluir conta, PWA, páginas legais), **e2e 198/198** no SQLite (servidor no ar, auth completa com código carimbado no banco de teste, isolamento por usuário, tarefas com subtarefas/comentários/anexos, arquivamento e duplicação, persistência após reiniciar, páginas legais públicas, headers de segurança, bloqueio progressivo de login, trocar-senha e revogar-todas, consumo atômico do código, rate limit de escrita e do callback, anexos por magic bytes) + **e2e 55/55** no caminho Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL) + **teste de frontend 145/145** em jsdom (layout, tema, páginas legais, login e Configurações — `~/workspace/fluxo-scripts/fluxo-domtest/`). O CI está verde na `main` (verificado em 2026-12-11: runs em `c38688bb`, `f330607` e `207caece`, todos `success`).
+Verificação local feita aqui (2026-12-12, sobre a branch `muse-fluxo-consentimento-foco-2026-12-12`): **suíte 138/138** (SQLite + Postgres via H2 em modo PostgreSQL — migrações v1–v9, aceite datado dos termos, auth, rate limit no banco, bloqueio progressivo com decaimento, excluir conta, PWA, páginas legais), **e2e 198/198** no SQLite (servidor no ar, auth completa com código carimbado no banco de teste, isolamento por usuário, tarefas com subtarefas/comentários/anexos, arquivamento e duplicação, persistência após reiniciar, páginas legais públicas, headers de segurança, bloqueio progressivo de login, trocar-senha e revogar-todas, consumo atômico do código, rate limit de escrita e do callback, anexos por magic bytes) + **e2e 55/55** no caminho Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL) + **teste de frontend 157/157** em jsdom (layout, tema, páginas legais, login, Configurações e armadilha de foco dos modais — `~/workspace/fluxo-scripts/fluxo-domtest/`). O CI está verde na `main` (verificado em 2026-12-11: runs em `c38688bb`, `f330607` e `207caece`, todos `success`).
 
 > Não verificado localmente: o fluxo real do Google e do Resend (sem credenciais nesta VM) e a conexão real com o Neon (o caminho Postgres foi validado contra o H2 em modo PostgreSQL). O deploy na Vercel é verificado a cada envio (`/health` e as páginas nos dois domínios). Nesta VM o `gradle test` não roda direto (o sandbox bloqueia TCP entre processos JVM); a verificação local usa `kotlinc` + JUnit Console. Rodar o `gradle test` na máquina/CI antes do merge.
 

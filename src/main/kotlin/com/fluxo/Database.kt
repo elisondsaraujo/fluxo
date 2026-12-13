@@ -42,7 +42,7 @@ class BancoIndisponivelException(causa: Throwable? = null) :
  * morre (o Neon gratuito pausa o compute, a rede cai), ela é reaberta
  * sob demanda — ver [conexaoAtiva].
  *
- * Migrações: SQLite usa `PRAGMA user_version` (v7); Postgres usa a
+ * Migrações: SQLite usa `PRAGMA user_version` (v9); Postgres usa a
  * tabela `meta` (chave `versao`). O DDL é o mesmo modelo nos dois
  * dialetos — só muda a sintaxe de identidade/autoincremento.
  * v2 adiciona a flag `arquivado` em quadros (arquivamento sem apagar).
@@ -64,6 +64,13 @@ class BancoIndisponivelException(causa: Throwable? = null) :
  * v7 cria `limites_rate` (contadores do rate limit, DB-backed para
  * valer entre instâncias — o mapa em memória antigo
  * zerava no restart e não valia entre containers; ver [LimitadorRate]).
+ * v8 adiciona o estado do cartão em `cartoes` (`sinalizado`,
+ * `concluido` e `arquivado`).
+ * v9 adiciona o registro datado do aceite dos Termos/Privacidade em
+ * `usuarios` (`aceite_termos_em`, em milissegundos, e
+ * `aceite_termos_versao`). Contas anteriores à v9 ficam com NULL nos
+ * dois campos: não há data retroativa inventada para um aceite que
+ * não foi registrado quando aconteceu.
  */
 class Banco(val config: ConfigBanco) {
     val modo: ModoBanco = when (config) {
@@ -526,6 +533,41 @@ class Banco(val config: ConfigBanco) {
                     stmt.executeUpdate("PRAGMA user_version = 8")
                 }
             }
+            if (versao < 9) {
+                // Registro datado do aceite dos Termos/Privacidade.
+                // As colunas são anuláveis de propósito: contas que já
+                // existiam antes desta migração ficam com NULL, sem
+                // data retroativa inventada. O `PRAGMA table_info`
+                // protege uma reaplicação parcial; a captura de
+                // "duplicate column" cobre dois processos migrando o
+                // mesmo arquivo ao mesmo tempo.
+                conexao.createStatement().use { stmt ->
+                    for ((coluna, tipo) in listOf(
+                        "aceite_termos_em" to "INTEGER",
+                        "aceite_termos_versao" to "TEXT"
+                    )) {
+                        val temColuna = stmt.executeQuery("PRAGMA table_info(usuarios)").use { rs ->
+                            var achou = false
+                            while (rs.next()) {
+                                if (rs.getString("name") == coluna) achou = true
+                            }
+                            achou
+                        }
+                        if (!temColuna) {
+                            try {
+                                stmt.executeUpdate(
+                                    "ALTER TABLE usuarios ADD COLUMN $coluna $tipo"
+                                )
+                            } catch (e: java.sql.SQLException) {
+                                if (e.message?.contains("duplicate column", ignoreCase = true) != true) {
+                                    throw e
+                                }
+                            }
+                        }
+                    }
+                    stmt.executeUpdate("PRAGMA user_version = 9")
+                }
+            }
         }
     }
 
@@ -894,6 +936,46 @@ class Banco(val config: ConfigBanco) {
                         try {
                             stmt.executeUpdate(
                                 "INSERT INTO meta (chave, valor) VALUES ('versao', '8')"
+                            )
+                        } catch (e: java.sql.SQLException) {
+                            if (e.sqlState != "23505") throw e
+                        }
+                    }
+                }
+            }
+            if (lerVersaoPostgres() < 9) {
+                // Registro datado do aceite dos Termos/Privacidade.
+                // Colunas anuláveis: contas anteriores ficam com NULL,
+                // sem data retroativa inventada. Mesmo padrão
+                // anti-corrida das migrações anteriores; 42701
+                // (duplicate_column) cobre dois containers adicionando
+                // a mesma coluna ao mesmo tempo.
+                conexao.createStatement().use { stmt ->
+                    for ((coluna, tipo) in listOf(
+                        "aceite_termos_em" to "BIGINT",
+                        "aceite_termos_versao" to "TEXT"
+                    )) {
+                        val temColuna = stmt.executeQuery(
+                            "SELECT 1 FROM information_schema.columns " +
+                                "WHERE table_name = 'usuarios' AND column_name = '$coluna'"
+                        ).use { rs -> rs.next() }
+                        if (!temColuna) {
+                            try {
+                                stmt.executeUpdate(
+                                    "ALTER TABLE usuarios ADD COLUMN $coluna $tipo"
+                                )
+                            } catch (e: java.sql.SQLException) {
+                                if (e.sqlState != "42701") throw e
+                            }
+                        }
+                    }
+                    val atualizados9 = stmt.executeUpdate(
+                        "UPDATE meta SET valor = '9' WHERE chave = 'versao'"
+                    )
+                    if (atualizados9 == 0) {
+                        try {
+                            stmt.executeUpdate(
+                                "INSERT INTO meta (chave, valor) VALUES ('versao', '9')"
                             )
                         } catch (e: java.sql.SQLException) {
                             if (e.sqlState != "23505") throw e

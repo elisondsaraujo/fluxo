@@ -37,12 +37,12 @@ class FluxoTest {
     // ------------------------- Banco / migração -------------------------
 
     @Test
-    fun `migracao cria tabelas e marca user_version 8`() {
+    fun `migracao cria tabelas e marca user_version 9`() {
         assertTrue(banco.ping())
         banco.conexao.createStatement().use { stmt ->
             stmt.executeQuery("PRAGMA user_version").use { rs ->
                 assertTrue(rs.next())
-                assertEquals(8, rs.getInt(1))
+                assertEquals(9, rs.getInt(1))
             }
             stmt.executeQuery(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -77,11 +77,18 @@ class FluxoTest {
                 while (rs.next()) colunas += rs.getString("name")
                 assertTrue(colunas.contains("usuario_id"))
             }
+            // Registro datado do aceite dos termos (v9).
+            stmt.executeQuery("PRAGMA table_info(usuarios)").use { rs ->
+                val colunas = mutableListOf<String>()
+                while (rs.next()) colunas += rs.getString("name")
+                assertTrue(colunas.contains("aceite_termos_em"))
+                assertTrue(colunas.contains("aceite_termos_versao"))
+            }
         }
     }
 
     @Test
-    fun `migracao v1 para v8 adiciona arquivado e tabelas de tarefas sem perder dados`() {
+    fun `migracao v1 para v9 adiciona arquivado e tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v1-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -115,7 +122,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(8, rs.getInt(1))
+                        assertEquals(9, rs.getInt(1))
                     }
                 }
                 val lista = repoV3.listarQuadros()
@@ -131,7 +138,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v2 para v8 cria tabelas de tarefas sem perder dados`() {
+    fun `migracao v2 para v9 cria tabelas de tarefas sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v2-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -172,7 +179,7 @@ class FluxoTest {
                 bancoV3.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(8, rs.getInt(1))
+                        assertEquals(9, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -494,7 +501,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v7 para v8 adiciona estado do cartao sem perder dados`() {
+    fun `migracao v7 para v9 adiciona estado do cartao sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v7-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -530,6 +537,15 @@ class FluxoTest {
                     stmt.executeUpdate(
                         "CREATE INDEX idx_subtarefas_cartao ON subtarefas(cartao_id, posicao)"
                     )
+                    // Um BD v7 real já tem `usuarios` (migração v4); a
+                    // v9 adiciona nela as colunas do aceite.
+                    stmt.executeUpdate(
+                        "CREATE TABLE usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "email TEXT NOT NULL UNIQUE, nome TEXT, senha_hash TEXT, " +
+                            "provider TEXT NOT NULL DEFAULT 'email', provider_id TEXT, " +
+                            "email_verificado INTEGER NOT NULL DEFAULT 0, " +
+                            "created_at INTEGER NOT NULL, UNIQUE(provider, provider_id))"
+                    )
                     stmt.executeUpdate(
                         "INSERT INTO quadros (nome, cor, arquivado, created_at) VALUES ('Antigo', '#0079bf', 0, 1)"
                     )
@@ -549,7 +565,7 @@ class FluxoTest {
                 bancoV8.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(8, rs.getInt(1))
+                        assertEquals(9, rs.getInt(1))
                     }
                 }
                 val cartao = repoV8.buscarCartao(1)!!
@@ -561,6 +577,87 @@ class FluxoTest {
                 assertTrue(repoV8.buscarCartao(1)!!.sinalizado)
             } finally {
                 bancoV8.fechar()
+            }
+        } finally {
+            arquivo.delete()
+        }
+    }
+
+    @Test
+    fun `migracao v8 para v9 adiciona aceite dos termos sem inventar data para conta existente`() {
+        val arquivo = File.createTempFile("fluxo-v8-", ".db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.executeUpdate(
+                        "CREATE TABLE quadros (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "nome TEXT NOT NULL, cor TEXT NOT NULL DEFAULT '#0079bf', " +
+                            "arquivado INTEGER NOT NULL DEFAULT 0, usuario_id INTEGER, " +
+                            "created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "email TEXT NOT NULL UNIQUE, nome TEXT, senha_hash TEXT, " +
+                            "provider TEXT NOT NULL DEFAULT 'email', provider_id TEXT, " +
+                            "email_verificado INTEGER NOT NULL DEFAULT 0, " +
+                            "created_at INTEGER NOT NULL, UNIQUE(provider, provider_id))"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE colunas (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "quadro_id INTEGER NOT NULL REFERENCES quadros(id) ON DELETE CASCADE, " +
+                            "nome TEXT NOT NULL, posicao INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+                    )
+                    stmt.executeUpdate(
+                        "CREATE TABLE cartoes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                            "coluna_id INTEGER NOT NULL REFERENCES colunas(id) ON DELETE CASCADE, " +
+                            "titulo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '', " +
+                            "prioridade TEXT NOT NULL DEFAULT 'media', data_limite TEXT, " +
+                            "posicao INTEGER NOT NULL, created_at INTEGER NOT NULL, " +
+                            "sinalizado INTEGER NOT NULL DEFAULT 0, " +
+                            "concluido INTEGER NOT NULL DEFAULT 0, " +
+                            "arquivado INTEGER NOT NULL DEFAULT 0)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO usuarios (email, nome, senha_hash, provider, email_verificado, created_at) " +
+                            "VALUES ('antiga@exemplo.com', 'Antiga', 'hash-antigo', 'email', 1, 123)"
+                    )
+                    stmt.executeUpdate(
+                        "INSERT INTO quadros (nome, cor, arquivado, usuario_id, created_at) " +
+                            "VALUES ('Quadro antigo', '#0079bf', 0, 1, 123)"
+                    )
+                    stmt.executeUpdate("PRAGMA user_version = 8")
+                }
+            }
+            val bancoV9 = Banco(arquivo.absolutePath)
+            try {
+                val repoV9 = Repositorio(bancoV9)
+                val repoAuthV9 = RepositorioAuth(bancoV9)
+                bancoV9.conexao.createStatement().use { stmt ->
+                    stmt.executeQuery("PRAGMA user_version").use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals(9, rs.getInt(1))
+                    }
+                }
+                // Dados preservados; a conta anterior à v9 fica sem
+                // registro de aceite (NULL), sem data retroativa.
+                assertEquals("Quadro antigo", repoV9.listarQuadros()[0].nome)
+                val antiga = repoAuthV9.buscarUsuarioPorEmail("antiga@exemplo.com")!!
+                assertEquals("Antiga", antiga.nome)
+                assertNull(antiga.aceiteTermosEm)
+                assertNull(antiga.aceiteTermosVersao)
+                // Re-registro da conta existente não preenche o campo.
+                assertNull(repoAuthV9.criarUsuarioEmail("antiga@exemplo.com", Senhas.hash("outra-senha-123")))
+                assertNull(repoAuthV9.buscarUsuarioPorEmail("antiga@exemplo.com")!!.aceiteTermosEm)
+                // Conta nova criada sobre o banco migrado grava o aceite.
+                val antes = System.currentTimeMillis()
+                val idNova = repoAuthV9.criarUsuarioEmail("nova@exemplo.com", Senhas.hash("senha-boa-123"))!!
+                val depois = System.currentTimeMillis()
+                val nova = repoAuthV9.buscarUsuarioPorId(idNova)!!
+                assertNotNull(nova.aceiteTermosEm)
+                assertTrue(nova.aceiteTermosEm!! in antes..depois)
+                assertEquals(RepositorioAuth.VERSAO_TERMOS_ACEITE, nova.aceiteTermosVersao)
+            } finally {
+                bancoV9.fechar()
             }
         } finally {
             arquivo.delete()
@@ -763,7 +860,7 @@ class FluxoTest {
     // ------------------------- Auth — migração v4 -------------------------
 
     @Test
-    fun `migracao v3 para v8 cria tabelas de auth e coluna usuario_id sem perder dados`() {
+    fun `migracao v3 para v9 cria tabelas de auth e coluna usuario_id sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v3-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -824,7 +921,7 @@ class FluxoTest {
                 bancoV4.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(8, rs.getInt(1))
+                        assertEquals(9, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -924,7 +1021,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `migracao v4 para v8 cria oauth_states sem perder dados`() {
+    fun `migracao v4 para v9 cria oauth_states sem perder dados`() {
         val arquivo = File.createTempFile("fluxo-v4-", ".db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${arquivo.absolutePath}").use { conn ->
@@ -996,7 +1093,7 @@ class FluxoTest {
                 bancoV5.conexao.createStatement().use { stmt ->
                     stmt.executeQuery("PRAGMA user_version").use { rs ->
                         assertTrue(rs.next())
-                        assertEquals(8, rs.getInt(1))
+                        assertEquals(9, rs.getInt(1))
                     }
                     stmt.executeQuery(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " +
@@ -1202,6 +1299,63 @@ class FluxoTest {
             "carla@exemplo.com", Senhas.hash("senha-boa-123"), "   "
         )!!
         assertEquals("carla", repoAuth.buscarUsuarioPorId(idBranco)!!.nome)
+    }
+
+    @Test
+    fun `cadastro por email e criacao via google gravam aceite datado e versao`() {
+        val antesEmail = System.currentTimeMillis()
+        val idEmail = repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val depoisEmail = System.currentTimeMillis()
+        val ana = repoAuth.buscarUsuarioPorId(idEmail)!!
+        assertNotNull(ana.aceiteTermosEm)
+        assertTrue(ana.aceiteTermosEm!! in antesEmail..depoisEmail)
+        assertEquals(RepositorioAuth.VERSAO_TERMOS_ACEITE, ana.aceiteTermosVersao)
+        assertEquals("2026-12-12", RepositorioAuth.VERSAO_TERMOS_ACEITE)
+
+        // Re-registro não sobrescreve o aceite já registrado.
+        banco.conexao.prepareStatement(
+            "UPDATE usuarios SET aceite_termos_em = 111, aceite_termos_versao = 'antiga' WHERE id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, idEmail)
+            stmt.executeUpdate()
+        }
+        assertNull(repoAuth.criarUsuarioEmail("ana@exemplo.com", Senhas.hash("outra-senha-123")))
+        val anaDepois = repoAuth.buscarUsuarioPorId(idEmail)!!
+        assertEquals(111L, anaDepois.aceiteTermosEm)
+        assertEquals("antiga", anaDepois.aceiteTermosVersao)
+
+        // Criação via Google grava instante e versão; login seguinte
+        // da mesma conta não sobrescreve.
+        val antesGoogle = System.currentTimeMillis()
+        val resultado = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-aceite", "g@exemplo.com", true)
+        val depoisGoogle = System.currentTimeMillis()
+        assertTrue(resultado is RepositorioAuth.ResultadoOAuth.Ok)
+        val ok = resultado
+        assertTrue(ok.criado)
+        val google = repoAuth.buscarUsuarioPorId(ok.usuarioId)!!
+        assertNotNull(google.aceiteTermosEm)
+        assertTrue(google.aceiteTermosEm!! in antesGoogle..depoisGoogle)
+        assertEquals(RepositorioAuth.VERSAO_TERMOS_ACEITE, google.aceiteTermosVersao)
+        banco.conexao.prepareStatement(
+            "UPDATE usuarios SET aceite_termos_em = 222, aceite_termos_versao = 'antiga' WHERE id = ?"
+        ).use { stmt ->
+            stmt.setLong(1, ok.usuarioId)
+            stmt.executeUpdate()
+        }
+        val deNovo = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-aceite", "g@exemplo.com", true)
+        assertFalse((deNovo as RepositorioAuth.ResultadoOAuth.Ok).criado)
+        val googleDepois = repoAuth.buscarUsuarioPorId(ok.usuarioId)!!
+        assertEquals(222L, googleDepois.aceiteTermosEm)
+        assertEquals("antiga", googleDepois.aceiteTermosVersao)
+
+        // Conversão de conta pendente preserva o aceite do cadastro
+        // por e-mail (não é criação nova).
+        val idPendente = repoAuth.criarUsuarioEmail("pendente@exemplo.com", Senhas.hash("senha-boa-123"))!!
+        val aceitePendente = repoAuth.buscarUsuarioPorId(idPendente)!!.aceiteTermosEm
+        assertNotNull(aceitePendente)
+        val conversao = repoAuth.criarOuBuscarUsuarioOAuth("google", "sub-pendente", "pendente@exemplo.com", true)
+        assertFalse((conversao as RepositorioAuth.ResultadoOAuth.Ok).criado)
+        assertEquals(aceitePendente, repoAuth.buscarUsuarioPorId(idPendente)!!.aceiteTermosEm)
     }
 
     // ------------------------- Auth — Google / OAuth -------------------------
@@ -1681,6 +1835,11 @@ class FluxoTest {
         assertTrue(privacidade.contains("fluxo_oauth_state"))
         assertTrue(privacidade.contains("fluxo-cookies-aceito"))
         assertTrue(privacidade.contains("execução do contrato"))
+        // Aceite registrado com data/hora e versão (v9), sem prometer
+        // registro para contas anteriores ao campo.
+        assertTrue(privacidade.contains("registramos a data e a hora do aceite"))
+        assertTrue(privacidade.contains("aceite fica registrado com data, hora e versão aceita"))
+        assertTrue(privacidade.contains("Contas criadas antes de esse registro existir"))
         assertTrue(privacidade.contains("Solen Feyissa"))
         assertFalse(privacidade.contains("token de sessão</strong> guardado no armazenamento local"))
         val termos = File(base, "termos.html").readText()

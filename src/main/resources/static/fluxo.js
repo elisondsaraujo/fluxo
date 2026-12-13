@@ -24,6 +24,199 @@ let visaoAtual = "quadros"; // "quadros" | "arquivados"
 let modoVisao = localStorage.getItem("fluxo-visao") === "lista" ? "lista" : "kanban";
 let buscaTermo = "";
 
+/* [inicio-armadilha-foco-modal] */
+/* Armadilha de foco dos modais (acessibilidade): enquanto um modal
+   está aberto, Tab e Shift+Tab circulam só entre os elementos
+   focáveis dele; ao fechar, o foco volta para o elemento que abriu
+   o modal. Vale para todos os `.modal-fundo` do app (novo quadro,
+   cartão, cartões arquivados, compartilhar e configurações) — cada
+   abertura registra o abridor e cada fechamento restaura o foco.
+   O bloco é delimitado para o teste DOM extrair e exercitar estas
+   funções num DOM mínimo, sem subir o app inteiro. */
+const pilhaFocoModais = []; // [{ fundo, retorno, id }] — topo = modal atual
+let sequenciaAberturaModal = 0;
+const SELETOR_FOCAVEIS_MODAL =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
+  'select:not([disabled]), textarea:not([disabled]), [contenteditable="true"], ' +
+  '[tabindex]:not([tabindex="-1"])';
+
+function elementoVisivelParaFoco(el, limite) {
+  if (!el || el.disabled || typeof el.focus !== "function") return false;
+  if (el.closest('[hidden], [aria-hidden="true"], fieldset[disabled], [inert]')) return false;
+  let atual = el;
+  while (atual && atual !== limite) {
+    const estilo = window.getComputedStyle ? window.getComputedStyle(atual) : null;
+    if (estilo && (estilo.display === "none" ||
+        estilo.visibility === "hidden" || estilo.visibility === "collapse")) {
+      return false;
+    }
+    atual = atual.parentElement;
+  }
+  return true;
+}
+
+function elementosFocaveisModal(fundo) {
+  if (!fundo) return [];
+  return Array.from(fundo.querySelectorAll(SELETOR_FOCAVEIS_MODAL))
+    .filter((el) => elementoVisivelParaFoco(el, fundo))
+    .map((el, indice) => ({ el, indice, tab: el.tabIndex || 0 }))
+    .sort((a, b) => {
+      // Ordem de tabulação do navegador: tabindex positivo primeiro
+      // (crescente), depois os demais na ordem do documento.
+      const aPositivo = a.tab > 0, bPositivo = b.tab > 0;
+      if (aPositivo && bPositivo) return a.tab - b.tab || a.indice - b.indice;
+      if (aPositivo !== bPositivo) return aPositivo ? -1 : 1;
+      return a.indice - b.indice;
+    })
+    .map((item) => item.el);
+}
+
+function entradaModalAtual() {
+  for (let i = pilhaFocoModais.length - 1; i >= 0; i--) {
+    const entrada = pilhaFocoModais[i];
+    if (entrada.fundo.isConnected && entrada.fundo.classList.contains("aberto")) {
+      return entrada;
+    }
+  }
+  // Rede de segurança: modal aberto sem registro (não deve acontecer
+  // nos fluxos do app) ainda prende o Tab; só não há abridor para
+  // devolver o foco.
+  const abertos = document.querySelectorAll(".modal-fundo.aberto");
+  if (abertos.length > 0) return { fundo: abertos[abertos.length - 1], retorno: null, id: 0 };
+  return null;
+}
+
+function registrarAberturaModal(fundo, retorno) {
+  if (!fundo) return null;
+  const candidato = retorno && retorno.nodeType === 1 ? retorno : document.activeElement;
+  const retornoValido = candidato && candidato !== document.body &&
+    !fundo.contains(candidato) ? candidato : null;
+  const indiceAnterior = pilhaFocoModais.findIndex((e) => e.fundo === fundo);
+  const anterior = indiceAnterior >= 0 ? pilhaFocoModais[indiceAnterior] : null;
+  if (indiceAnterior >= 0) pilhaFocoModais.splice(indiceAnterior, 1);
+  const entrada = {
+    fundo,
+    retorno: retornoValido || (anterior ? anterior.retorno : null),
+    id: ++sequenciaAberturaModal,
+  };
+  pilhaFocoModais.push(entrada);
+  return entrada;
+}
+
+function removerRegistroModal(fundo, entradaEsperada) {
+  const indice = pilhaFocoModais.findIndex((e) =>
+    e.fundo === fundo && (!entradaEsperada || e.id === entradaEsperada.id));
+  if (indice < 0) return null;
+  return pilhaFocoModais.splice(indice, 1)[0];
+}
+
+function destinoFallbackFoco() {
+  // Quando o abridor sumiu (cartão excluído, tela vazia que fechou,
+  // volta ao login), o foco pousa num controle estável da tela atual
+  // em vez de ficar perdido no body.
+  const login = document.querySelector("#tela-login");
+  if (login && !login.hidden) {
+    const btn = document.querySelector("#btn-mostrar-email") ||
+      document.querySelector("#btn-login-google");
+    return btn && elementoVisivelParaFoco(btn) ? btn : null;
+  }
+  const app = document.querySelector(".app");
+  if (app && !app.hidden) {
+    const seletor = document.querySelector("#seletor-quadros");
+    return seletor && elementoVisivelParaFoco(seletor) ? seletor : null;
+  }
+  return null;
+}
+
+function resolverDestinoRetornoFoco(retorno) {
+  let destino = retorno || null;
+  // O quadro é redesenhado ao fechar o detalhe: o cartão abridor pode
+  // ter sido substituído por um elemento novo com o mesmo id.
+  if (destino && !destino.isConnected && destino.dataset && destino.dataset.cartaoId) {
+    destino = document.querySelector('[data-cartao-id="' + destino.dataset.cartaoId + '"]');
+  }
+  if (!destino || !destino.isConnected) return destinoFallbackFoco();
+  // No celular a sidebar fecha ao abrir Configurações: devolver o
+  // foco para dentro dela (fora da tela) esconderia o foco — pousa
+  // no botão que reabre o menu lateral. No desktop esse botão é
+  // display:none e o retorno é o próprio item da sidebar.
+  const sidebar = destino.closest ? destino.closest(".sidebar") : null;
+  if (sidebar && !sidebar.classList.contains("aberta")) {
+    const btnMenu = document.querySelector("#btn-menu-lateral");
+    if (btnMenu && elementoVisivelParaFoco(btnMenu)) return btnMenu;
+  }
+  return elementoVisivelParaFoco(destino) ? destino : destinoFallbackFoco();
+}
+
+function registrarFechamentoModal(fundo, entradaEsperada, opcoes) {
+  const entrada = removerRegistroModal(fundo, entradaEsperada);
+  if (!entrada) return false;
+  const atual = entradaModalAtual();
+  if (atual) {
+    // Outro modal continua aberto: o foco fica dentro dele.
+    if (!atual.fundo.contains(document.activeElement)) {
+      focarPrimeiroModal(atual.fundo);
+    }
+    return true;
+  }
+  if (opcoes && opcoes.somenteSeFocoPerdido) {
+    // Fechamento assíncrono (animação/recarga do cartão): se a pessoa
+    // já levou o foco para um controle válido fora do modal, não
+    // roubar o foco de volta.
+    const ativo = document.activeElement;
+    if (ativo && ativo !== document.body && ativo.isConnected &&
+        !fundo.contains(ativo) && elementoVisivelParaFoco(ativo)) {
+      return true;
+    }
+  }
+  const destino = resolverDestinoRetornoFoco(entrada.retorno);
+  if (destino) destino.focus();
+  return true;
+}
+
+function focarPrimeiroModal(fundo) {
+  const focaveis = elementosFocaveisModal(fundo);
+  if (focaveis.length > 0) focaveis[0].focus();
+  return focaveis.length > 0;
+}
+
+function focarPrimeiroModalSeFocoFora(fundo) {
+  if (!fundo || !fundo.classList.contains("aberto")) return false;
+  if (fundo.contains(document.activeElement)) return false;
+  return focarPrimeiroModal(fundo);
+}
+
+function prenderFocoModal(ev) {
+  if (!ev || ev.key !== "Tab" || ev.altKey || ev.ctrlKey || ev.metaKey) return false;
+  const atual = entradaModalAtual();
+  if (!atual) return false;
+  const focaveis = elementosFocaveisModal(atual.fundo);
+  if (focaveis.length === 0) {
+    ev.preventDefault();
+    return true;
+  }
+  const indice = focaveis.indexOf(document.activeElement);
+  if (indice === -1) {
+    // Foco fora do modal (ou num elemento não focável dele): o Tab
+    // traz de volta para dentro, na ponta correspondente.
+    ev.preventDefault();
+    (ev.shiftKey ? focaveis[focaveis.length - 1] : focaveis[0]).focus();
+    return true;
+  }
+  if (ev.shiftKey && indice === 0) {
+    ev.preventDefault();
+    focaveis[focaveis.length - 1].focus();
+    return true;
+  }
+  if (!ev.shiftKey && indice === focaveis.length - 1) {
+    ev.preventDefault();
+    focaveis[0].focus();
+    return true;
+  }
+  return false; // meio do modal: a ordem natural do Tab segue
+}
+/* [fim-armadilha-foco-modal] */
+
 // A sessão viaja no cookie HttpOnly `fluxo_sessao` (lote 3): o fetch
 // manda o cookie com `credentials: "include"` e NUNCA envia o header
 // de autenticação — o token não pode ser lido por JS.
@@ -1929,7 +2122,7 @@ function abrirMenuMais(ev) {
   const novo = document.createElement("button");
   novo.type = "button";
   novo.textContent = "Novo quadro";
-  novo.addEventListener("click", () => { fecharMenu(); abrirModalNovoQuadro(); });
+  novo.addEventListener("click", () => { fecharMenu(); abrirModalNovoQuadro($("#btn-mais")); });
   menu.appendChild(novo);
 
   const renomear = document.createElement("button");
@@ -1953,7 +2146,7 @@ function abrirMenuMais(ev) {
   const arquivados = document.createElement("button");
   arquivados.type = "button";
   arquivados.textContent = "Cartões arquivados";
-  arquivados.addEventListener("click", async () => { fecharMenu(); await abrirModalCartoesArquivados(); });
+  arquivados.addEventListener("click", async () => { fecharMenu(); await abrirModalCartoesArquivados($("#btn-mais")); });
   menu.appendChild(arquivados);
 
   const excluir = document.createElement("button");
@@ -1986,14 +2179,27 @@ function abrirMenuMais(ev) {
    o cartão ao quadro (PUT /estado {arquivado:false}); excluir apaga
    de vez. Na demonstração passa pelo apiLocal, sem chamada /api/*. */
 
-async function abrirModalCartoesArquivados() {
+async function abrirModalCartoesArquivados(retornoFoco) {
   if (!quadro) return;
-  $("#modal-cartoes-arquivados").classList.add("aberto");
+  // O abridor é capturado antes da busca assíncrona: depois dela o
+  // elemento focado já pode ser outro (o item do menu some ao fechar).
+  const retornoCapturado = retornoFoco && retornoFoco.nodeType === 1
+    ? retornoFoco : document.activeElement;
+  const fundo = $("#modal-cartoes-arquivados");
+  registrarAberturaModal(fundo, retornoCapturado);
+  fundo.classList.add("aberto");
   await renderizarCartoesArquivados();
+  focarPrimeiroModalSeFocoFora(fundo);
 }
 
-function fecharModalCartoesArquivados() {
-  $("#modal-cartoes-arquivados").classList.remove("aberto");
+function fecharModalCartoesArquivados(restaurarFoco = true) {
+  const fundo = $("#modal-cartoes-arquivados");
+  const estavaAberto = fundo.classList.contains("aberto");
+  fundo.classList.remove("aberto");
+  if (estavaAberto) {
+    if (restaurarFoco) registrarFechamentoModal(fundo);
+    else removerRegistroModal(fundo);
+  }
 }
 
 async function renderizarCartoesArquivados() {
@@ -2008,6 +2214,9 @@ async function renderizarCartoesArquivados() {
     vazio.className = "detalhe-vazio";
     vazio.textContent = "Nenhum cartão arquivado neste quadro.";
     el.appendChild(vazio);
+    // Restaurar/excluir o último cartão remove o botão focado: o
+    // foco pousa no Fechar em vez de se perder no body.
+    focarPrimeiroModalSeFocoFora($("#modal-cartoes-arquivados"));
     return;
   }
   for (const cartao of lista) {
@@ -2050,6 +2259,9 @@ async function renderizarCartoesArquivados() {
     linha.appendChild(btnExcluir);
     el.appendChild(linha);
   }
+  // Depois de restaurar/excluir, a lista é redesenhada e o botão
+  // focado some: devolve o foco para dentro do modal.
+  focarPrimeiroModalSeFocoFora($("#modal-cartoes-arquivados"));
 }
 
 document.addEventListener("click", (ev) => {
@@ -2172,9 +2384,15 @@ let tokenFechamentoModal = 0; // invalida fechamentos antigos
 let recarregarQuadroAposModal = false; // o quadro precisa recarregar ao fechar
 
 function concluirFechamentoModal() {
-  if (!recarregarQuadroAposModal || !quadro) { recarregarQuadroAposModal = false; return; }
+  if (!recarregarQuadroAposModal || !quadro) {
+    recarregarQuadroAposModal = false;
+    return Promise.resolve();
+  }
   recarregarQuadroAposModal = false;
-  abrirQuadro(quadro.id).then(() => atualizarSino()).catch(() => {});
+  // Devolve a promessa da recarga: quem fecha o modal espera o quadro
+  // redesenhado para devolver o foco ao cartão (o elemento antigo é
+  // substituído na recarga).
+  return abrirQuadro(quadro.id).then(() => atualizarSino()).catch(() => {});
 }
 
 function cancelarAnimacaoModalCartao() {
@@ -2400,6 +2618,9 @@ async function abrirModalCartao(cartaoId, origemEl) {
   // depois da busca, caso o quadro tenha mudado no meio do caminho.
   const origemCapturada = origemEl || document.querySelector('[data-cartao-id="' + cartaoId + '"]');
   const rectCapturado = origemCapturada ? origemCapturada.getBoundingClientRect() : null;
+  // Abridor para a devolução do foco ao fechar: o próprio cartão (ou
+  // a linha); sem ele, o elemento focado no momento do pedido.
+  const retornoCapturado = origemCapturada || document.activeElement;
   try {
     const cartao = await api("/api/cartoes/" + cartaoId);
     cartaoAberto = cartao;
@@ -2434,6 +2655,7 @@ async function abrirModalCartao(cartaoId, origemEl) {
     $("#preenchimento-subtarefas").style.width = "0";
     renderizarDetalheCartao();
     cancelarAnimacaoModalCartao();
+    registrarAberturaModal($("#modal-cartao"), retornoCapturado);
     $("#modal-cartao").classList.remove("fechando");
     $("#modal-cartao").classList.add("aberto");
     // O modal cresce a partir do cartão (FLIP); sem origem, ou com
@@ -2470,11 +2692,21 @@ function fecharModalCartao(recarregar = false) {
   // salvo): o quadro atrás do modal precisa recarregar para
   // mostrar o progresso e o selo de prazo atualizados. O pedido
   // fica guardado e não se perde se o fechamento for interrompido.
-  recarregarQuadroAposModal = recarregarQuadroAposModal || detalheMudou || recarregar;
+  recarregarQuadroAposModal = recarregarQuadroAposModal || detalheMudou || recarregar === true;
   const cartaoId = cartaoAberto ? cartaoAberto.id : null;
   cartaoAberto = null;
   detalheMudou = false;
-  const concluir = () => concluirFechamentoModal();
+  // Entrada de foco desta abertura: se outro cartão abrir durante a
+  // animação/recarga, a entrada muda e este fechamento não devolve
+  // foco por cima do modal novo.
+  const entradaFoco = pilhaFocoModais.find((e) => e.fundo === fundo) || null;
+  const concluir = () => {
+    // Espera a recarga do quadro (quando há) para o foco pousar no
+    // cartão já redesenhado; sem recarga, resolve no próximo tick.
+    Promise.resolve(concluirFechamentoModal()).finally(() => {
+      registrarFechamentoModal(fundo, entradaFoco, { somenteSeFocoPerdido: true });
+    });
+  };
   if (!fundo || !fundo.classList.contains("aberto")) {
     if (fundo) fundo.classList.remove("fechando");
     concluir();
@@ -2548,9 +2780,10 @@ async function excluirModalCartao() {
   if (!confirm('Excluir o cartão "' + cartaoAberto.titulo + '"?')) return;
   try {
     await api("/api/cartoes/" + cartaoAberto.id, "DELETE");
-    fecharModalCartao();
+    // Recarrega ao concluir o fechamento (o cartão some do quadro) e
+    // o foco pousa no seletor, já que o cartão abridor não existe mais.
+    fecharModalCartao(true);
     toast("Cartão excluído.");
-    await abrirQuadro(quadro.id);
     atualizarSino();
   } catch (e) { erroApi(e); }
 }
@@ -2825,6 +3058,9 @@ async function enviarAnexo(arquivo) {
 
 function renderizarCoresNovoQuadro() {
   const el = $("#cores-novo-quadro");
+  // Redesenhar as cores remove o botão focado: se o foco estava
+  // nelas (escolha por teclado), devolve para a cor selecionada.
+  const focoEstavaNasCores = el.contains(document.activeElement);
   el.innerHTML = "";
   for (const [indice, cor] of CORES_QUADRO.entries()) {
     const b = document.createElement("button");
@@ -2836,9 +3072,13 @@ function renderizarCoresNovoQuadro() {
     b.addEventListener("click", () => { corEscolhida = cor; renderizarCoresNovoQuadro(); });
     el.appendChild(b);
   }
+  if (focoEstavaNasCores) {
+    const selecionada = el.querySelector(".cor-dot.ativa");
+    if (selecionada) selecionada.focus();
+  }
 }
 
-function abrirModalNovoQuadro() {
+function abrirModalNovoQuadro(retornoFoco) {
   $("#novo-nome").value = "";
   modeloEscolhido = "branco";
   corEscolhida = CORES_QUADRO[0];
@@ -2846,12 +3086,19 @@ function abrirModalNovoQuadro() {
     el.classList.toggle("selecionado", el.dataset.modelo === modeloEscolhido);
   });
   renderizarCoresNovoQuadro();
+  registrarAberturaModal($("#modal-novo-quadro"), retornoFoco);
   $("#modal-novo-quadro").classList.add("aberto");
   $("#novo-nome").focus();
 }
 
-function fecharModalNovoQuadro() {
-  $("#modal-novo-quadro").classList.remove("aberto");
+function fecharModalNovoQuadro(restaurarFoco = true) {
+  const fundo = $("#modal-novo-quadro");
+  const estavaAberto = fundo.classList.contains("aberto");
+  fundo.classList.remove("aberto");
+  if (estavaAberto) {
+    if (restaurarFoco) registrarFechamentoModal(fundo);
+    else removerRegistroModal(fundo);
+  }
 }
 
 async function criarQuadro() {
@@ -2859,10 +3106,13 @@ async function criarQuadro() {
   if (!nome) { toast("Dê um nome ao quadro.", true); $("#novo-nome").focus(); return; }
   try {
     const novo = await api("/api/quadros", "POST", { nome, modelo: modeloEscolhido, cor: corEscolhida });
-    fecharModalNovoQuadro();
+    // Sem devolver ao abridor: a tela muda para o quadro novo (a tela
+    // vazia some) — o foco pousa no seletor de quadros.
+    fecharModalNovoQuadro(false);
     toast("Quadro criado.");
     await carregarQuadros();
     await abrirQuadro(novo.id);
+    seletorEl.focus();
   } catch (e) { erroApi(e); }
 }
 
@@ -2882,16 +3132,23 @@ async function criarQuadroModelo() {
   } catch (e) { erroApi(e); }
 }
 
-function abrirModalCompartilhar() {
+function abrirModalCompartilhar(retornoFoco) {
   if (!quadro) return;
   $("#link-compartilhar").value = location.origin + location.pathname + "?quadro=" + quadro.id;
+  registrarAberturaModal($("#modal-compartilhar"), retornoFoco);
   $("#modal-compartilhar").classList.add("aberto");
   $("#link-compartilhar").focus();
   $("#link-compartilhar").select();
 }
 
-function fecharModalCompartilhar() {
-  $("#modal-compartilhar").classList.remove("aberto");
+function fecharModalCompartilhar(restaurarFoco = true) {
+  const fundo = $("#modal-compartilhar");
+  const estavaAberto = fundo.classList.contains("aberto");
+  fundo.classList.remove("aberto");
+  if (estavaAberto) {
+    if (restaurarFoco) registrarFechamentoModal(fundo);
+    else removerRegistroModal(fundo);
+  }
 }
 
 async function copiarLink() {
@@ -2914,8 +3171,11 @@ async function copiarLink() {
 
 /* ------------------------- Configurações ------------------------- */
 
-async function abrirModalConfig() {
+async function abrirModalConfig(retornoFoco) {
   if (modoDemonstracao) { toast("As configurações da conta não estão disponíveis na demonstração.", true); return; }
+  // Abridor capturado antes da busca das estatísticas.
+  const retornoCapturado = retornoFoco && retornoFoco.nodeType === 1
+    ? retornoFoco : document.activeElement;
   // A senha de confirmação só existe para conta de e-mail+senha;
   // conta só-Google não tem senha — o campo some.
   const temSenhaExcluir = usuarioAtual && usuarioAtual.provider === "email";
@@ -2933,11 +3193,19 @@ async function abrirModalConfig() {
   } catch (e) {
     $("#config-stats").textContent = "Não foi possível carregar.";
   }
+  registrarAberturaModal($("#modal-config"), retornoCapturado);
   $("#modal-config").classList.add("aberto");
+  focarPrimeiroModal($("#modal-config"));
 }
 
-function fecharModalConfig() {
-  $("#modal-config").classList.remove("aberto");
+function fecharModalConfig(restaurarFoco = true) {
+  const fundo = $("#modal-config");
+  const estavaAberto = fundo.classList.contains("aberto");
+  fundo.classList.remove("aberto");
+  if (estavaAberto) {
+    if (restaurarFoco) registrarFechamentoModal(fundo);
+    else removerRegistroModal(fundo);
+  }
 }
 
 /* Trocar a senha (revoga TODAS as sessões, inclusive a atual) e
@@ -2950,12 +3218,14 @@ async function trocarSenha() {
     await api("/api/auth/trocar-senha", "POST", { senhaAtual, novaSenha });
     $("#senha-atual").value = "";
     $("#senha-nova").value = "";
-    fecharModalConfig();
+    // Sem devolver foco ao abridor: a tela seguinte é o login.
+    fecharModalConfig(false);
     toast("Senha alterada. Entre novamente com a senha nova.");
     // A troca revogou todas as sessões, inclusive esta.
     usuarioAtual = null;
     quadro = null; quadros = [];
     mostrarLogin();
+    $("#btn-mostrar-email").focus();
   } catch (e) { toast(e.message || "Não foi possível trocar a senha.", true); }
 }
 
@@ -2978,12 +3248,14 @@ async function excluirConta() {
   try {
     await api("/api/auth/conta", "DELETE", temSenha ? { senhaAtual } : {});
     $("#senha-excluir-conta").value = "";
-    fecharModalConfig();
+    // Sem devolver foco ao abridor: a tela seguinte é o login.
+    fecharModalConfig(false);
     toast("Conta excluída.");
     // A conta e a sessão morreram: volta para a tela de login.
     usuarioAtual = null;
     quadro = null; quadros = [];
     mostrarLogin();
+    $("#btn-mostrar-email").focus();
   } catch (e) { toast(e.message || "Não foi possível excluir a conta.", true); }
 }
 
@@ -2992,12 +3264,12 @@ async function excluirConta() {
 seletorEl.addEventListener("change", () => {
   if (seletorEl.value === "__novo__") {
     if (quadro) seletorEl.value = String(quadro.id);
-    abrirModalNovoQuadro();
+    abrirModalNovoQuadro(seletorEl);
     return;
   }
   abrirQuadro(Number(seletorEl.value));
 });
-$("#btn-novo-quadro-vazio").addEventListener("click", abrirModalNovoQuadro);
+$("#btn-novo-quadro-vazio").addEventListener("click", (ev) => abrirModalNovoQuadro(ev.currentTarget));
 $("#btn-modelo-consultorio-vazio").addEventListener("click", criarQuadroModelo);
 $("#btn-cancelar-novo-quadro").addEventListener("click", fecharModalNovoQuadro);
 $("#btn-criar-quadro").addEventListener("click", criarQuadro);
@@ -3008,7 +3280,7 @@ document.querySelectorAll("#modelo-opcoes .modelo-opcao").forEach((el) => {
     document.querySelectorAll("#modelo-opcoes .modelo-opcao").forEach((o) => o.classList.toggle("selecionado", o === el));
   });
 });
-$("#btn-compartilhar").addEventListener("click", abrirModalCompartilhar);
+$("#btn-compartilhar").addEventListener("click", (ev) => abrirModalCompartilhar(ev.currentTarget));
 $("#btn-copiar-link").addEventListener("click", copiarLink);
 $("#btn-fechar-compartilhar").addEventListener("click", fecharModalCompartilhar);
 $("#btn-mais").addEventListener("click", abrirMenuMais);
@@ -3045,7 +3317,7 @@ $("#nav-quadros").addEventListener("click", async () => {
 });
 $("#nav-arquivados").addEventListener("click", mostrarArquivados);
 window.addEventListener("resize", () => moverDestaqueNav(false));
-$("#nav-config").addEventListener("click", () => { fecharSidebar(); abrirModalConfig(); });
+$("#nav-config").addEventListener("click", (ev) => { const abridor = ev.currentTarget; fecharSidebar(); abrirModalConfig(abridor); });
 $("#btn-fechar-config").addEventListener("click", fecharModalConfig);
 $("#btn-esquecer-quadro").addEventListener("click", () => {
   localStorage.removeItem("fluxo-quadro-atual");
@@ -3123,9 +3395,33 @@ $("#btn-criacao-rapida").addEventListener("click", () => {
 $("#btn-visao-kanban").addEventListener("click", () => alternarVisao("kanban"));
 $("#btn-visao-lista").addEventListener("click", () => alternarVisao("lista"));
 
+/* Fecha só o modal do topo (o Esc não fecha menu/sidebar junto, nem
+   todos os modais de uma vez). Inclui cartões arquivados, que antes
+   não fechava com Esc. Devolve true se havia modal aberto. */
+function fecharModalAtual() {
+  const atual = entradaModalAtual();
+  if (!atual) return false;
+  switch (atual.fundo.id) {
+    case "modal-cartao": fecharModalCartao(); break;
+    case "modal-novo-quadro": fecharModalNovoQuadro(); break;
+    case "modal-cartoes-arquivados": fecharModalCartoesArquivados(); break;
+    case "modal-compartilhar": fecharModalCompartilhar(); break;
+    case "modal-config": fecharModalConfig(); break;
+    default:
+      atual.fundo.classList.remove("aberto");
+      registrarFechamentoModal(atual.fundo, atual.id ? atual : null);
+      break;
+  }
+  return true;
+}
+
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Tab") {
+    prenderFocoModal(ev);
+    return;
+  }
   if (ev.key === "Escape") {
-    fecharModalCartao(); fecharModalNovoQuadro(); fecharModalCompartilhar(); fecharModalConfig();
+    if (fecharModalAtual()) return;
     fecharMenu(); fecharSidebar();
   }
 });
