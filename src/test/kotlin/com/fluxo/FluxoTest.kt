@@ -1687,7 +1687,7 @@ class FluxoTest {
     }
 
     @Test
-    fun `cota total de anexos por usuario bloqueia acima de 100 MB`() {
+    fun `cota total de anexos por usuario bloqueia acima de 100 MiB`() {
         val dono = repoAuth.criarUsuarioEmail("dono@exemplo.com", Senhas.hash("senha-boa-123"))!!
         val quadro = repo.criarQuadroPara(dono, "Q", "branco", "#0079bf")
         val cartaoId = repo.criarCartao(
@@ -1849,6 +1849,7 @@ class FluxoTest {
         // Serviço gratuito: preço e reembolso explícitos, sem cobrança.
         assertTrue(termos.contains("gratuito"))
         assertTrue(termos.contains("reembolso"))
+        assertTrue(termos.contains("5 MiB"))
         assertTrue(termos.contains("100 MiB"))
         // Rodapé da tela de login com os links legais e de cookies.
         val index = File(base, "index.html").readText()

@@ -2794,8 +2794,8 @@ let detalheMudou = false; // o quadro atrás do modal precisa recarregar
 
 function formatarTamanho(bytes) {
   if (bytes < 1024) return bytes + " B";
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1).replace(".", ",") + " KB";
-  return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1).replace(".", ",") + " KiB";
+  return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " MiB";
 }
 
 function formatarDataHora(ms) {

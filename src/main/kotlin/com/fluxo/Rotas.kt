@@ -626,13 +626,13 @@ fun Application.rotasFluxo(repo: Repositorio, banco: Banco, repoAuth: Repositori
                 if (grandeDemais) {
                     return@post call.respond(
                         HttpStatusCode.PayloadTooLarge,
-                        ErroResposta("arquivo maior que 5 MB")
+                        ErroResposta("arquivo maior que 5 MiB")
                     )
                 }
                 if (totalDemais) {
                     return@post call.respond(
                         HttpStatusCode.PayloadTooLarge,
-                        ErroResposta("envio maior que 6 MB")
+                        ErroResposta("envio maior que 6 MiB")
                     )
                 }
                 // O `var` é mutado dentro do forEachPart, então o smart

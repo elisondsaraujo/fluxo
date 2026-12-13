@@ -1188,7 +1188,7 @@ class Repositorio(private val banco: Banco) {
                 val totalAtual = totalBytesAnexosUsuario(dono)
                 if (totalAtual + conteudo.size > Validacao.COTA_ANEXOS_USUARIO_BYTES) {
                     throw IllegalStateException(
-                        "cota de anexos da conta atingida (100 MB). " +
+                        "cota de anexos da conta atingida (100 MiB). " +
                             "Exclua anexos antigos para enviar novos."
                     )
                 }

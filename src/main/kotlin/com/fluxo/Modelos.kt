@@ -278,7 +278,7 @@ object Validacao {
     /**
      * Cota TOTAL de anexos por usuário: 100 MiB. Os arquivos vivem no
      * banco (Neon gratuito tem 0,5–1 GB); sem cota por usuário, um
-     * único usuário autenticado enchia o banco com uploads de 5 MB
+     * único usuário autenticado enchia o banco com uploads de 5 MiB
      * dentro do rate limit de escrita. 100 MiB é generoso para uso
      * individual (20 arquivos no teto) e deixa margem para vários
      * usuários no plano gratuito.
