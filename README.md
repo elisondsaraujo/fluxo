@@ -205,10 +205,35 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   rotas públicas de e-mail/código (registrar, verificar, login,
   reenviar código, esqueci/redefinir senha); início e callback do
   Google têm 200/IP em 15 min; e 300/usuário + 200/IP em 15 min nas
-  rotas de escrita de dados (GETs de dados não são limitados).
+  rotas de escrita de dados (GETs de dados não têm rate limit no
+  banco; a guarda global abaixo vale para todas as rotas).
   Os contadores são incrementados atomicamente no banco (upsert),
   então valem entre instâncias sem perder incrementos nem estourar
   em inserção simultânea da mesma chave.
+  **Proteção contra DDoS/abuso:** o DDoS volumétrico (milhões de
+  requisições falsas) é absorvido na borda pela rede da Vercel, que
+  fica na frente do app com mitigação própria — isso não é código
+  do Fluxo. A camada do app rejeita abuso barato e cedo, sem gastar
+  banco/CPU e sem bloquear uso legítimo: guarda global anti-flood
+  por IP em memória (1.200 requisições/min por IP, balde próprio de
+  300/min para o `/health`; 429 com `Retry-After` ao estourar),
+  rodando antes de roteamento, banco e hash de senha — em memória
+  de propósito, porque um upsert no banco por requisição viraria o
+  próprio gargalo; o preço é ser por instância (no serverless o
+  teto efetivo é limite × instâncias), complementando os rate
+  limits exatos no banco acima. Limite de tamanho de corpo cortado
+  pelo `Content-Length` antes da leitura (JSON 64 KiB → 413; upload
+  de anexo mantém 6 MiB multipart, também limitado em streaming;
+  corpo `chunked` sem Content-Length não é cortado por essa
+  checagem). `Cache-Control`: API e `/health` com `no-store`;
+  HTML/`fluxo.js`/`fluxo.css`/`sw.js` revalidando sempre (nome sem
+  hash de versão — cache longo serviria versão velha após deploy);
+  `manifest.json` 1 h e ícones do PWA 1 dia. Timeouts do Netty de
+  60 s para leitura da requisição e escrita da resposta (anti
+  slowloris/conexão presa, sem apertar upload/download de 5 MiB em
+  rede lenta). Sem captcha nem WAF externo: os limiares são
+  generosos para vários usuários atrás do mesmo IP/NAT nunca
+  encostarem neles em uso normal.
   Headers de segurança (CSP, nosniff, DENY, no-referrer,
   Permissions-Policy) em todas as respostas — o HSTS vem do edge da
   Vercel, não do app. Anexos têm o tipo derivado por magic bytes
@@ -596,6 +621,7 @@ fluxo/
 │   ├── Database.kt             # SQLite local ou Postgres (DATABASE_URL) + migrações v1–v9
 │   ├── EmailFluxo.kt           # envio de códigos via Resend
 │   ├── GoogleOAuth.kt          # OAuth2 do Google (code flow + userinfo)
+│   ├── GuardaAntiFlood.kt      # guarda anti-DDoS/abuso por IP, limite de corpo, Cache-Control
 │   ├── HttpFluxo.kt            # cliente HTTP (token do Google, Resend)
 │   ├── Modelos.kt              # DTOs, modelos de quadro, validação
 │   ├── Repositorio.kt          # CRUD de quadros, colunas e cartões
@@ -617,7 +643,7 @@ fluxo/
 └── src/test/kotlin/com/fluxo/
     ├── FluxoTest.kt            # testes JUnit 5, SQLite (migrações v1–v9, estado do cartão v8, aceite datado v9, arquivamento, PWA, páginas legais)
     ├── FluxoPostgresTest.kt    # testes no dialeto Postgres via H2
-    └── SegurancaTest.kt        # testes de segurança (auth, rate limit, headers, bloqueio com decaimento, excluir conta)
+    └── SegurancaTest.kt        # testes de segurança (auth, rate limit, guarda anti-flood, headers/cache, bloqueio com decaimento, excluir conta)
 ```
 
 ## Testes
@@ -637,7 +663,7 @@ com `node --check` e o `Dockerfile` com `docker build`), e
 **localmente**, com `gradle test` na máquina. Sem o CI verde, nenhum
 deploy é considerado validado.
 
-Verificação local feita aqui (2026-12-12, sobre a branch `muse-fluxo-readme-2026-12-12`, mesma árvore de código da main `e2757f1`): **suíte 138/138** (SQLite + Postgres via H2 em modo PostgreSQL — migrações v1–v9, aceite datado dos termos, auth, rate limit no banco, bloqueio progressivo com decaimento, excluir conta, PWA, páginas legais), **e2e 198/198** no SQLite (servidor no ar, auth completa com código carimbado no banco de teste, isolamento por usuário, tarefas com subtarefas/comentários/anexos, arquivamento e duplicação, persistência após reiniciar, páginas legais públicas, headers de segurança, bloqueio progressivo de login, trocar-senha e revogar-todas, consumo atômico do código, rate limit de escrita e do callback, anexos por magic bytes) + **e2e 55/55** no caminho Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL) + **teste de frontend 157/157** em jsdom (layout, tema, páginas legais, login, Configurações e armadilha de foco dos modais — `~/workspace/fluxo-scripts/fluxo-domtest/`). O CI foi verificado verde na `main` em 2026-12-11 (runs em `c38688bb`, `f330607` e `207caece`, todos `success`); o status do run da main atual não foi reconfirmado nesta auditoria do README.
+Verificação local feita aqui (2026-12-12, sobre a branch `muse-fluxo-antiddos-2026-12-12`): **suíte 143/143** (SQLite + Postgres via H2 em modo PostgreSQL — migrações v1–v9, aceite datado dos termos, auth, rate limit no banco, guarda anti-flood, bloqueio progressivo com decaimento, excluir conta, PWA, páginas legais), **e2e 207/207** no SQLite (servidor no ar, auth completa com código carimbado no banco de teste, isolamento por usuário, tarefas com subtarefas/comentários/anexos, arquivamento e duplicação, persistência após reiniciar, páginas legais públicas, headers de segurança e Cache-Control, limite de corpo 413, bloqueio progressivo de login, trocar-senha e revogar-todas, consumo atômico do código, rate limit de escrita e do callback, anexos por magic bytes) + **e2e 55/55** no caminho Postgres (servidor com `DATABASE_URL` apontando para o H2 em modo PostgreSQL) + **teste de frontend 157/157** em jsdom (layout, tema, páginas legais, login, Configurações e armadilha de foco dos modais — `~/workspace/fluxo-scripts/fluxo-domtest/`). O CI foi verificado verde na `main` em 2026-12-11 (runs em `c38688bb`, `f330607` e `207caece`, todos `success`); o status do run da main atual não foi reconfirmado nesta auditoria do README.
 
 > Não verificado localmente: o fluxo real do Google e do Resend (sem credenciais nesta VM) e a conexão real com o Neon (o caminho Postgres foi validado contra o H2 em modo PostgreSQL). O deploy na Vercel é verificado a cada envio (`/health` e as páginas nos dois domínios). Nesta VM o `gradle test` não roda direto (o sandbox bloqueia TCP entre processos JVM); a verificação local usa `kotlinc` + JUnit Console. Rodar o `gradle test` na máquina/CI antes do merge.
 

@@ -731,4 +731,86 @@ class SegurancaTest {
     fun `excluirConta de usuario inexistente devolve false`() {
         assertFalse(repoAuth.excluirConta(999999))
     }
+
+    // ------------------- Guarda anti-flood (DDoS/abuso) -------------------
+
+    @Test
+    fun `guarda anti-flood deixa passar abaixo do limiar e barra acima com retry-after`() {
+        var agora = 1_000_000L
+        val guarda = GuardaAntiFlood(limitePorJanela = 5, janelaMs = 60_000, relogio = { agora })
+        repeat(5) {
+            assertTrue(guarda.tentar("203.0.113.1").permitido, "tentativa ${it + 1} devia passar")
+        }
+        val barrada = guarda.tentar("203.0.113.1")
+        assertFalse(barrada.permitido, "a 6ª na mesma janela devia barrar")
+        // Janela cheia no início: faltam ~60 s para virar.
+        assertEquals(60, barrada.retryAfterSegundos)
+        agora += 30_000
+        val aindaBarrada = guarda.tentar("203.0.113.1")
+        assertFalse(aindaBarrada.permitido)
+        assertEquals(30, aindaBarrada.retryAfterSegundos)
+    }
+
+    @Test
+    fun `guarda anti-flood nao mistura ips e a janela expirada libera`() {
+        var agora = 2_000_000L
+        val guarda = GuardaAntiFlood(limitePorJanela = 2, janelaMs = 60_000, relogio = { agora })
+        assertTrue(guarda.tentar("203.0.113.1").permitido)
+        assertTrue(guarda.tentar("203.0.113.1").permitido)
+        assertFalse(guarda.tentar("203.0.113.1").permitido)
+        // Outro IP (outro NAT/usuário) não é afetado pelo flood do primeiro.
+        assertTrue(guarda.tentar("203.0.113.2").permitido)
+        assertTrue(guarda.tentar("203.0.113.2").permitido)
+        // Janela virou: o primeiro IP volta a passar.
+        agora += 60_000
+        assertTrue(guarda.tentar("203.0.113.1").permitido)
+    }
+
+    @Test
+    fun `guarda anti-flood tem balde proprio para o health`() {
+        val guarda = GuardaAntiFlood(
+            limitePorJanela = 1,
+            janelaMs = 60_000,
+            limiteSaudePorJanela = 3,
+            relogio = { 3_000_000L }
+        )
+        assertTrue(guarda.tentar("203.0.113.1").permitido)
+        assertFalse(guarda.tentar("203.0.113.1").permitido)
+        // O /health do mesmo IP não é barrado pelo estouro do balde
+        // geral — e tem teto próprio (monitoramento não derruba, mas
+        // flood no ping também não passa livre).
+        repeat(3) { assertTrue(guarda.tentarSaude("203.0.113.1").permitido) }
+        assertFalse(guarda.tentarSaude("203.0.113.1").permitido)
+    }
+
+    @Test
+    fun `limite de corpo separa json de upload de anexo`() {
+        assertEquals(MAX_CORPO_JSON_BYTES, limiteCorpoPara("/api/quadros"))
+        assertEquals(MAX_CORPO_JSON_BYTES, limiteCorpoPara("/api/auth/login"))
+        // Upload mantém o teto multipart de 6 MiB (com folga), para
+        // não quebrar anexo legítimo de 5 MiB.
+        val upload = limiteCorpoPara("/api/cartoes/42/anexos")!!
+        assertTrue(upload > Validacao.MAX_ANEXO_BYTES, "upload legítimo não pode ser cortado")
+        assertTrue(upload <= Validacao.MAX_MULTIPART_TOTAL_BYTES + MAX_CORPO_JSON_BYTES)
+        // Fora da API não há teto aqui (páginas/estáticos são GET).
+        assertNull(limiteCorpoPara("/privacidade"))
+        assertNull(limiteCorpoPara("/fluxo.js"))
+    }
+
+    @Test
+    fun `cache-control nunca cacheia api e revalida html js e css`() {
+        assertEquals("no-store", cacheControlPara("/api/quadros"))
+        assertEquals("no-store", cacheControlPara("/api/auth/eu"))
+        assertEquals("no-store", cacheControlPara("/health"))
+        assertEquals("no-cache", cacheControlPara("/"))
+        assertEquals("no-cache", cacheControlPara("/fluxo.js"))
+        assertEquals("no-cache", cacheControlPara("/fluxo.css"))
+        assertEquals("no-cache", cacheControlPara("/privacidade"))
+        assertEquals("no-cache", cacheControlPara("/termos"))
+        assertEquals("no-cache, must-revalidate", cacheControlPara("/sw.js"))
+        assertEquals("public, max-age=3600", cacheControlPara("/manifest.json"))
+        assertEquals("public, max-age=86400", cacheControlPara("/icon-192.png"))
+        assertEquals("public, max-age=86400", cacheControlPara("/icon-maskable-512.png"))
+        assertNull(cacheControlPara("/googlea68731363b5e2388.html"))
+    }
 }

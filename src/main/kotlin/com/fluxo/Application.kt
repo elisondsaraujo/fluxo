@@ -48,7 +48,26 @@ fun main() {
     println("Fluxo — quadro Kanban")
     println("Banco: ${banco.descricao()} | porta: $port")
 
-    embeddedServer(Netty, port = port, host = "0.0.0.0") {
+    // Timeouts do Netty (anti slowloris/conexão presa): leitura da
+    // requisição e escrita da resposta com teto de 60 s — generoso
+    // para upload/download de anexo de 5 MiB em rede móvel lenta, e
+    // suficiente para não deixar conexão gotejando segurar a
+    // instância. Os tetos de linha inicial (4 KiB) e de headers
+    // (8 KiB) já são os padrões do Ktor/Netty e ficam como estão.
+    embeddedServer(
+        Netty,
+        environment = applicationEnvironment {},
+        configure = {
+            connectors.add(
+                EngineConnectorBuilder().apply {
+                    host = "0.0.0.0"
+                    this.port = port
+                }
+            )
+            requestReadTimeoutSeconds = 60
+            responseWriteTimeoutSeconds = 60
+        }
+    ) {
         configureApp(banco, repo, repoAuth)
     }.start(wait = true)
 }
@@ -67,6 +86,57 @@ fun Application.configureApp(banco: Banco, repo: Repositorio, repoAuth: Reposito
     intercept(ApplicationCallPipeline.Call) {
         cabecalhosSeguranca().forEach { (nome, valor) ->
             call.response.headers.append(nome, valor)
+        }
+        // Cache-Control por caminho (ver cacheControlPara): API e
+        // /health nunca cacheiam; HTML/JS/CSS revalidam sempre
+        // (nome sem hash — cache longo serviria versão velha após
+        // deploy); ícones/manifest têm cache curto.
+        cacheControlPara(call.request.path())?.let { valor ->
+            call.response.headers.append(HttpHeaders.CacheControl, valor)
+        }
+        proceed()
+    }
+    // Guarda anti-flood + limite de corpo (proteção contra
+    // DDoS/abuso na camada da aplicação — ver GuardaAntiFlood.kt):
+    // roda ANTES do CSRF, do dispatcher IO e do roteamento, para
+    // rejeitar abuso sem gastar banco, hash de senha ou leitura de
+    // corpo. 429 com Retry-After ao estourar o teto por IP/minuto
+    // (balde próprio, menor, para o /health); 413 quando o
+    // Content-Length passa do teto da rota (JSON 64 KiB, upload
+    // multipart 6 MiB + folga). Uso normal nunca encosta nos
+    // limiares (ver a justificativa em GuardaAntiFlood.kt).
+    val guardaAntiFlood = GuardaAntiFlood()
+    intercept(ApplicationCallPipeline.Call) {
+        val caminho = call.request.path()
+        val decisao = if (caminho == "/health") {
+            guardaAntiFlood.tentarSaude(call.ipCliente())
+        } else {
+            guardaAntiFlood.tentar(call.ipCliente())
+        }
+        if (!decisao.permitido) {
+            call.response.headers.append(
+                HttpHeaders.RetryAfter,
+                decisao.retryAfterSegundos.toString()
+            )
+            call.respond(
+                HttpStatusCode.TooManyRequests,
+                ErroResposta("Muitas requisições. Aguarde um pouco e tente de novo.")
+            )
+            return@intercept
+        }
+        val metodo = call.request.httpMethod
+        if (metodo == HttpMethod.Post || metodo == HttpMethod.Put ||
+            metodo == HttpMethod.Patch || metodo == HttpMethod.Delete
+        ) {
+            val limite = limiteCorpoPara(caminho)
+            val tamanho = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+            if (limite != null && tamanho != null && tamanho > limite) {
+                call.respond(
+                    HttpStatusCode.PayloadTooLarge,
+                    ErroResposta("corpo grande demais")
+                )
+                return@intercept
+            }
         }
         proceed()
     }
