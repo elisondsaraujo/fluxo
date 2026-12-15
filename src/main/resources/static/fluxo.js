@@ -1539,13 +1539,21 @@ function criarCartaoEl(cartao) {
   topo.appendChild(titulo);
   el.appendChild(topo);
 
+  // Redesign 2026-12-14: trecho da descrição no cartão (texto puro,
+  // sem marcação Markdown), no lugar do indicador antigo de descrição.
+  if (cartao.descricao) {
+    const trecho = document.createElement("p");
+    trecho.className = "cartao-descricao";
+    trecho.textContent = cartao.descricao
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/[#>*`_-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (trecho.textContent) el.appendChild(trecho);
+  }
+
   const meta = document.createElement("div");
   meta.className = "cartao-meta";
-  if (cartao.descricao) {
-    const d = document.createElement("span");
-    d.textContent = "☰ descrição";
-    meta.appendChild(d);
-  }
   if (cartao.dataLimite) {
     const p = document.createElement("span");
     p.className = classePrazo(cartao.dataLimite);
