@@ -1191,7 +1191,6 @@ html[data-theme="claro"] .config-perigo .rotulo { color: #bf2600; }
 }
 .login-rodape a:hover { text-decoration: underline; }
 .login-revelar { animation: login-revelar 0.24s cubic-bezier(.22, 1, .36, 1) both; }
-.app.modo-demonstracao #nav-config { display: none; }
 .app.modo-demonstracao label[for="campo-anexo"] { display: none; }
 .sidebar {
   position: fixed;
