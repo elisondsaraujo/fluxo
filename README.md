@@ -302,12 +302,14 @@ app até sobe, mas perde tudo ao reiniciar. Localmente, sem
   e prioridade — e o prazo a partir de 769px; no celular a coluna de
   prazo fica oculta), alternância na barra flutuante do canto
   inferior direito.
-- **Interface:** fundo com foto de bolhas laranja/branco na tela de
-  login e na inicial (embutida no CSS), painéis em vidro claro
-  (tema claro, padrão) ou vidro escuro (tema escuro), colunas com
-  contador de cartões, cartões claros com etiquetas de prioridade
-  (alta, média, baixa), estados vazios, toasts de confirmação/erro
-  com fechamento manual, responsiva (sidebar recolhível no celular).
+- **Interface:** redesign SaaS discreto (2026-12-14): superfície
+  uniforme `#F7F8FA` no tema claro (padrão) e equivalente escuro no
+  tema escuro, sem foto de fundo nem painéis de vidro; sidebar clara,
+  header compacto, colunas de 300px com contador de cartões, cartões
+  brancos com borda fina, trecho da descrição e etiquetas suaves de
+  prioridade (alta, média, baixa), estados vazios, toasts de
+  confirmação/erro com fechamento manual, responsiva (sidebar
+  recolhível no celular, Kanban com rolagem horizontal própria).
   As páginas legais (Privacidade/Termos) têm fundo branco com texto
   preto. Os modais têm armadilha de foco: Tab e Shift+Tab circulam
   só entre os elementos focáveis do modal aberto, o Esc fecha o
@@ -388,27 +390,20 @@ Aplicação do estilo visual do reel de @rafanagatani
 ("dashboard-white", 6 dez 2026) — só o idioma de
 selecionado/ativo dele, aplicado à interação: cartão selecionado,
 coluna ativa, coluna-alvo da soltura, campos e contagem das
-colunas. Botões, backend, fundo e identidade laranja/vidro do
-Fluxo não mudam; o projeto não vira monocromático e a "gosma" de
-vidro do reel (decorativa, sem função) não entra.
+colunas. Botões e backend não mudam; o redesign de 2026-12-14
+trocou o fundo e o vidro por superfícies uniformes discretas.
 
-- **Cartão selecionado:** inversão — fundo escuro e texto claro
-  — enquanto o detalhe do cartão está aberto; a coluna dele fica
-  ativa com o cabeçalho em pílula escura e o contador invertido
-  (número escuro sobre fundo claro). Na visão em lista, a linha
-  selecionada inverte do mesmo jeito. O ⋯ da coluna só muda a cor
-  do texto dentro da pílula escura, para continuar legível — não
-  é redesenho de botão.
-- **Coluna-alvo da soltura:** o destaque âmbar virou inversão —
-  véu escuro e anel fino escuro; o comportamento (a coluna inteira
-  é o alvo) não muda, e o placeholder âmbar continua.
-- **Campos:** o título do cartão no modal ganhou borda fina e
-  canto mais arredondado; a busca já era pílula com borda fina e
-  sombra suave, então não muda. Os rótulos pequenos em cinza dos
-  modais já seguiam o padrão do reel.
-- **Contagem das colunas:** número mais pesado (peso 800; 11px na
-  base mobile e 15px a partir de 769px), no padrão dos números
-  grandes do reel.
+- **Cartão selecionado:** contorno laranja discreto enquanto o
+  detalhe do cartão está aberto (redesign 2026-12-14, no lugar da
+  inversão escura); a coluna dele fica ativa com o cabeçalho em
+  superfície secundária. Na visão em lista, a linha selecionada usa
+  o mesmo contorno.
+- **Coluna-alvo da soltura:** véu âmbar leve e anel fino laranja;
+  o comportamento (a coluna inteira é o alvo) não muda, e o
+  placeholder âmbar continua.
+- **Campos:** borda fina e raio moderado; a busca é um campo
+  compacto com raio de 8px e anel de foco laranja.
+- **Contagem das colunas:** pílula discreta com borda (12px).
 - **Limite honesto:** o vídeo não mostra hover, clique, arrastar
   nem foco (não há cursor nem interação em andamento), então
   nenhum desses estados foi copiado dele. O foco do título do

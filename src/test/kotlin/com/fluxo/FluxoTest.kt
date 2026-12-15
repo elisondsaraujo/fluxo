@@ -1829,7 +1829,8 @@ class FluxoTest {
         // A política descreve a exclusão pelo botão em Configurações.
         assertTrue(privacidade.contains("Excluir conta"))
         // Checklist jurídico: cookies essenciais nomeados, sem
-        // analytics/embeds, base legal e crédito da foto de fundo.
+        // analytics/embeds e base legal. Redesign 2026-12-14: a foto
+        // de fundo saiu de uso, então o crédito dela saiu da política.
         assertTrue(privacidade.contains("id=\"cookies\""))
         assertTrue(privacidade.contains("fluxo_sessao"))
         assertTrue(privacidade.contains("fluxo_oauth_state"))
@@ -1840,7 +1841,7 @@ class FluxoTest {
         assertTrue(privacidade.contains("registramos a data e a hora do aceite"))
         assertTrue(privacidade.contains("aceite fica registrado com data, hora e versão aceita"))
         assertTrue(privacidade.contains("Contas criadas antes de esse registro existir"))
-        assertTrue(privacidade.contains("Solen Feyissa"))
+        assertFalse(privacidade.contains("foto de fundo"))
         assertFalse(privacidade.contains("token de sessão</strong> guardado no armazenamento local"))
         val termos = File(base, "termos.html").readText()
         assertTrue(termos.contains("Termos de Serviço"))
