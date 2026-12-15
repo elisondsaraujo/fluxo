@@ -2879,3 +2879,44 @@ html[data-theme="escuro"] .login-erro { background: rgba(209, 58, 36, 0.18); col
   .quadro { padding-top: 12px; }
   .login-marca { font-size: 28px; margin-bottom: 20px; }
 }
+
+/* Desktop estilo Linear (referencia do usuario em 2026-12-14):
+   sidebar estreita e densa, barra superior minima, colunas sem
+   painel (fundo uniforme), cartoes brancos de borda fina e raio 8,
+   cabecalho de coluna pequeno com contador discreto. Somente
+   desktop (>=1025px); mobile e tablet ficam como estao. */
+@media (min-width: 1025px) {
+  :root { --sidebar-largura: 216px; }
+  .sidebar { padding: 16px 10px 14px; gap: 4px; }
+  .marca { font-size: 15px; padding: 2px 8px 12px; }
+  .marca .wordmark, html[data-theme="claro"] .marca .wordmark { font-size: 15px; font-weight: 600; }
+  .nav { gap: 1px; margin-top: 4px; }
+  .nav-item { gap: 8px; padding: 6px 8px; font-size: 13px; min-height: 32px; border-radius: 6px; }
+  .nav-item .icone { width: 18px; height: 18px; }
+  .nav-item .icone svg { width: 16px; height: 16px; }
+  .perfil { font-size: 13px; padding: 5px 8px; }
+  .perfil .avatar { width: 26px; height: 26px; }
+  .navbar { padding: 10px 24px 0; }
+  .busca { height: 34px; border-radius: 8px; }
+  .busca input { font-size: 13px; }
+  .btn-circulo, .btn-menu-lateral { width: 34px; height: 34px; border-radius: 8px; }
+  .barra-quadro { margin: 10px 24px 0; padding: 6px 4px; background: transparent; border: none; box-shadow: none; border-radius: 0; }
+  #seletor-quadros, .seletor-quadro { font-size: 15px; font-weight: 600; }
+  .barra-quadro .btn { padding: 6px 10px; font-size: 13px; }
+  .quadro { gap: 24px; padding: 14px 24px; padding-bottom: calc(84px + env(safe-area-inset-bottom)); align-items: flex-start; }
+  .coluna, .nova-lista { width: 320px; min-width: 320px; flex: 0 0 320px; background: transparent; border: none; box-shadow: none; border-radius: 0; }
+  .coluna-cabecalho { padding: 4px 2px 10px; gap: 6px; }
+  .coluna.ativa .coluna-cabecalho { margin: 0; padding: 4px 2px 10px; background: transparent; }
+  .coluna-titulo { font-size: 13px; font-weight: 600; padding: 2px; }
+  .coluna-titulo input { font-size: 13px; }
+  .contador { font-size: 12px; min-width: 0; height: auto; line-height: 1.4; background: transparent; color: var(--color-text-secondary); padding: 0; }
+  .lista-cartoes { padding: 0; gap: 10px; }
+  .cartao { padding: 12px; border-radius: 8px; border: 1px solid var(--campo-borda); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04); }
+  .cartao-titulo { font-size: 14px; line-height: 1.4; font-weight: 550; }
+  .cartao-meta { margin-top: 8px; font-size: 12px; }
+  .etiqueta { font-size: 11px; padding: 2px 7px; margin-bottom: 7px; border-radius: 999px; }
+  .rodape-coluna { padding: 10px 0 0; }
+  .btn-adicionar-cartao { padding: 0 8px; font-size: 13px; min-height: 34px; }
+  .btn-adicionar-lista { border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+  .coluna-vazia { border-radius: 8px; font-size: 13px; }
+}
