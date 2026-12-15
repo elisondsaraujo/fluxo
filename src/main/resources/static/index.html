@@ -133,10 +133,15 @@
     <div class="marca">
       <span class="wordmark">Fluxo</span>
     </div>
+    <!-- No desktop a busca mora aqui, no topo da sidebar (referências
+         Linear/Flowboard); no celular o JS devolve a busca à navbar. -->
+    <div class="sidebar-busca" id="sidebar-busca"></div>
     <nav class="nav" aria-label="Seções">
       <span class="nav-destaque" aria-hidden="true"><span class="nav-destaque-interno"></span></span>
+      <span class="nav-rotulo" aria-hidden="true">Menu</span>
       <button type="button" class="nav-item ativo" id="nav-quadros"><span class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Quadros</button>
       <button type="button" class="nav-item" id="nav-arquivados"><span class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="5" rx="1.5"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg></span> Arquivados</button>
+      <span class="nav-rotulo" aria-hidden="true">Conta</span>
       <button type="button" class="nav-item" id="nav-config"><span class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.89a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87c.26.6.86 1 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg></span> Configurações</button>
     </nav>
     <div class="sidebar-rodape">
@@ -161,14 +166,19 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
         <span class="bolinha" id="bolinha-notif" hidden></span>
       </button>
-      <button type="button" class="btn-circulo" id="btn-criacao-rapida" aria-label="Criar cartão rapidamente" title="Criar cartão">+</button>
+      <button type="button" class="btn-circulo" id="btn-criacao-rapida" aria-label="Criar cartão rapidamente" title="Criar cartão">+<span class="rotulo-novo-cartao"> Novo cartão</span></button>
     </header>
 
     <div class="barra-quadro" id="barra-quadro" hidden>
+      <div class="trilha-quadro" aria-hidden="true">Quadros <span>›</span> Quadro</div>
       <div id="area-nome-quadro">
         <select id="seletor-quadros" aria-label="Quadro atual"></select>
         <span class="chevron" aria-hidden="true">⌄</span>
       </div>
+<div class="alternador-visao" id="alternador-visao" role="group" aria-label="Visualização" hidden>
+  <button type="button" id="btn-visao-kanban" title="Visualização Kanban" aria-label="Visualização Kanban"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="rotulo-visao">Quadro</span></button>
+  <button type="button" id="btn-visao-lista" title="Visualização em lista" aria-label="Visualização em lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="18" r="1" fill="currentColor" stroke="none"/></svg><span class="rotulo-visao">Lista</span></button>
+</div>
       <div class="spacer"></div>
       <button class="btn" id="btn-compartilhar" type="button">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -204,10 +214,6 @@
   </div>
 </div>
 
-<div class="alternador-visao" id="alternador-visao" role="group" aria-label="Visualização" hidden>
-  <button type="button" id="btn-visao-kanban" title="Visualização Kanban" aria-label="Visualização Kanban"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
-  <button type="button" id="btn-visao-lista" title="Visualização em lista" aria-label="Visualização em lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="3.5" cy="18" r="1" fill="currentColor" stroke="none"/></svg></button>
-</div>
 
 <!-- Modal: novo quadro -->
 <div class="modal-fundo" id="modal-novo-quadro">

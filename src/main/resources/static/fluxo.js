@@ -1395,11 +1395,11 @@ function renderizarQuadro() {
     listaEl.hidden = true;
     quadroEl.hidden = false;
     quadroEl.innerHTML = "";
-    for (const coluna of quadro.colunas) {
+    quadro.colunas.forEach((coluna, indice) => {
       const visiveis = coluna.cartoes.filter(cartaoCorresponde);
       if (buscaTermo && visiveis.length === 0) continue;
-      quadroEl.appendChild(criarColunaEl(coluna, visiveis));
-    }
+      quadroEl.appendChild(criarColunaEl(coluna, visiveis, indice));
+    });
     quadroEl.appendChild(criarBotaoNovaLista());
     atualizarFadeQuadro();
     // Entrada dos cartões na abertura do quadro: leve inclinação e
@@ -1434,7 +1434,11 @@ function atualizarFadeQuadro() {
   quadroEl.classList.toggle("tem-rolagem-direita", podeRolar && !noFim);
 }
 
-function criarColunaEl(coluna, cartoes) {
+// Barrinha colorida do cabeçalho da coluna (referência Flowboard):
+// cor discreta por posição da coluna, sem dado novo no banco.
+const CORES_COLUNA = ["#9aa0a6", "#f59e0b", "#7c3aed", "#34a853", "#3b82f6", "#d13a24"];
+
+function criarColunaEl(coluna, cartoes, indice = 0) {
   const col = document.createElement("section");
   col.className = "coluna";
   // Estilo de interação (reel Dgn29ftvBEE): a coluna do cartão
@@ -1444,6 +1448,12 @@ function criarColunaEl(coluna, cartoes) {
 
   const cab = document.createElement("div");
   cab.className = "coluna-cabecalho";
+
+  const marcador = document.createElement("span");
+  marcador.className = "coluna-marcador";
+  marcador.setAttribute("aria-hidden", "true");
+  marcador.style.background = CORES_COLUNA[indice % CORES_COLUNA.length];
+  cab.appendChild(marcador);
 
   const titulo = document.createElement("div");
   titulo.className = "coluna-titulo";
@@ -1463,6 +1473,16 @@ function criarColunaEl(coluna, cartoes) {
   cont.textContent = cartoes.length;
   cont.title = cartoes.length + (cartoes.length === 1 ? " cartão" : " cartões");
   cab.appendChild(cont);
+
+  // "+" no cabeçalho (referências Linear/Flowboard): mesma ação do
+  // botão do rodapé da coluna, sem comportamento novo.
+  const addTopo = document.createElement("button");
+  addTopo.type = "button";
+  addTopo.className = "btn-adicionar-topo";
+  addTopo.textContent = "+";
+  addTopo.setAttribute("aria-label", "Adicionar cartão em " + coluna.nome);
+  addTopo.addEventListener("click", () => abrirCompositorCartao(coluna, rodape, btnAdd));
+  cab.appendChild(addTopo);
 
   const menuBtn = document.createElement("button");
   menuBtn.type = "button";
@@ -1563,7 +1583,7 @@ function criarCartaoEl(cartao) {
   if (cartao.subtarefasTotal) {
     const c = document.createElement("span");
     c.className = "checklist";
-    c.textContent = "✓ " + cartao.subtarefasConcluidas + "/" + cartao.subtarefasTotal;
+    c.textContent = "✓ " + cartao.subtarefasConcluidas + "/" + cartao.subtarefasTotal + " · " + Math.round(cartao.subtarefasConcluidas / cartao.subtarefasTotal * 100) + "%";
     meta.appendChild(c);
   }
   // A linha de meta existe sempre: é onde fica o menu do cartão (⋮,
@@ -1699,7 +1719,7 @@ function renderizarLista() {
       if (cartao.subtarefasTotal) {
         const c = document.createElement("span");
         c.className = "checklist";
-        c.textContent = "✓ " + cartao.subtarefasConcluidas + "/" + cartao.subtarefasTotal;
+        c.textContent = "✓ " + cartao.subtarefasConcluidas + "/" + cartao.subtarefasTotal + " · " + Math.round(cartao.subtarefasConcluidas / cartao.subtarefasTotal * 100) + "%";
         linha.appendChild(c);
       }
       linha.addEventListener("click", () => abrirModalCartao(cartao.id, linha));
@@ -3383,6 +3403,23 @@ function ajustarPlaceholderBusca() {
 }
 ajustarPlaceholderBusca();
 if (buscaEstreita.addEventListener) buscaEstreita.addEventListener("change", ajustarPlaceholderBusca);
+
+// Desktop fiel às referências: a busca mora no topo da sidebar
+// (Linear/Flowboard); no celular ela volta para a navbar, onde a
+// sidebar fica recolhida. É o mesmo elemento (IDs e listeners
+// preservados), só muda o pai conforme a largura da tela.
+const buscaDesktop = window.matchMedia("(min-width: 1025px)");
+function posicionarBusca() {
+  const busca = document.querySelector(".busca");
+  const slot = document.querySelector("#sidebar-busca");
+  const navbar = document.querySelector(".navbar");
+  const sino = document.querySelector("#btn-notificacoes");
+  if (!busca || !slot || !navbar || !sino) return;
+  if (buscaDesktop.matches) slot.appendChild(busca);
+  else navbar.insertBefore(busca, sino);
+}
+posicionarBusca();
+if (buscaDesktop.addEventListener) buscaDesktop.addEventListener("change", posicionarBusca);
 
 buscaEl.addEventListener("input", aplicarBusca);
 $("#btn-limpar-busca").addEventListener("click", () => { limparBusca(); buscaEl.focus(); });
