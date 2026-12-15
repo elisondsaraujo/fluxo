@@ -1397,7 +1397,7 @@ function renderizarQuadro() {
     quadroEl.innerHTML = "";
     quadro.colunas.forEach((coluna, indice) => {
       const visiveis = coluna.cartoes.filter(cartaoCorresponde);
-      if (buscaTermo && visiveis.length === 0) continue;
+      if (buscaTermo && visiveis.length === 0) return;
       quadroEl.appendChild(criarColunaEl(coluna, visiveis, indice));
     });
     quadroEl.appendChild(criarBotaoNovaLista());
